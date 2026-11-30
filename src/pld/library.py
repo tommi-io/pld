@@ -1,0 +1,100 @@
+from typing import NamedTuple
+
+from .db import connect
+from .text import normalize
+
+
+class Track(NamedTuple):
+    path: str
+    artist: str
+    album: str
+    track: int
+    title: str
+
+
+class Album(NamedTuple):
+    artist: str  # artista dell'album, non del singolo brano
+    album: str
+
+
+def _like(word: str) -> str:
+    # % e _ sono jolly in LIKE: li neutralizzo
+    escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _where(query: str) -> tuple[str, list[str]]:
+    words = normalize(query).split()
+    if not words:
+        return "", []
+    clause = " WHERE " + " AND ".join("hay LIKE ? ESCAPE '\\'" for _ in words)
+    return clause, [_like(w) for w in words]
+
+
+def _rows(sql: str, params: list | tuple = ()) -> list[tuple]:
+    con = connect()
+    try:
+        return con.execute(sql, params).fetchall()
+    finally:
+        con.close()
+
+
+def search(query: str, limit: int | None = 50) -> list[Track]:
+    where, params = _where(query)
+    sql = (
+        "SELECT path, artist, album, track, title FROM tracks"
+        + where
+        + " ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, track, title"
+    )
+    if limit is not None:
+        sql += " LIMIT ?"
+        params = [*params, limit]
+    return [Track(*row) for row in _rows(sql, params)]
+
+
+def search_albums(query: str) -> list[Album]:
+    where, params = _where(query)
+    sql = (
+        "SELECT album_artist, album FROM tracks"
+        + where
+        + " GROUP BY album_artist, album"
+        + " ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE"
+    )
+    return [Album(*row) for row in _rows(sql, params)]
+
+
+def search_artists(query: str) -> list[str]:
+    where, params = _where(query)
+    sql = (
+        "SELECT DISTINCT album_artist FROM tracks"
+        + where
+        + " ORDER BY album_artist COLLATE NOCASE"
+    )
+    return [row[0] for row in _rows(sql, params)]
+
+
+def artist_albums(artist: str) -> list[Album]:
+    rows = _rows(
+        "SELECT DISTINCT album FROM tracks WHERE album_artist = ?"
+        " ORDER BY album COLLATE NOCASE",
+        [artist],
+    )
+    return [Album(artist, row[0]) for row in rows]
+
+
+def album_tracks(album: Album) -> list[Track]:
+    rows = _rows(
+        "SELECT path, artist, album, track, title FROM tracks"
+        " WHERE album_artist = ? AND album = ? ORDER BY track, title",
+        [album.artist, album.album],
+    )
+    return [Track(*row) for row in rows]
+
+
+def artist_tracks(artist: str) -> list[Track]:
+    rows = _rows(
+        "SELECT path, artist, album, track, title FROM tracks"
+        " WHERE album_artist = ? ORDER BY album COLLATE NOCASE, track, title",
+        [artist],
+    )
+    return [Track(*row) for row in rows]

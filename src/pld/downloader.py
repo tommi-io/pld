@@ -1,0 +1,210 @@
+import base64
+import re
+import shutil
+import tempfile
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+
+from mutagen.easyid3 import EasyID3
+from mutagen.flac import Picture
+from mutagen.id3 import APIC, ID3, ID3NoHeaderError
+from mutagen.mp4 import MP4, MP4Cover
+from mutagen.oggopus import OggOpus
+from yt_dlp import YoutubeDL
+
+from .online import TrackInfo
+from .scanner import AUDIO_EXTS
+from .settings import load_settings
+
+D = load_settings()[0].download
+
+# nome del formato: (quale audio chiedere a yt-dlp, codec/estensione del file finale)
+# m4a e opus non ricodificano: ffmpeg copia l'audio così com'è su YouTube
+FORMATS = {
+    "mp3": ("bestaudio/best", "mp3"),
+    "m4a": ("bestaudio[ext=m4a]/bestaudio/best", "m4a"),
+    "opus": ("bestaudio/best", "opus"),
+}
+
+_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+class _Silent:
+    """yt-dlp non deve scrivere sul terminale: la TUI lo sta usando."""
+
+    def debug(self, msg): ...
+    def info(self, msg): ...
+    def warning(self, msg): ...
+    def error(self, msg): ...
+
+
+def safe(name: str) -> str:
+    """Nome valido per file e cartelle: 'AC/DC' -> 'AC_DC'."""
+    return _BAD_CHARS.sub("_", name).strip(" .")[:120] or "_"
+
+
+def fetch_cover(url: str) -> bytes | None:
+    if not url:
+        return None
+    big = re.sub(r"=w\d+-h\d+", "=w1000-h1000", url)  # versione più grande
+    for candidate in dict.fromkeys([big, url]):
+        try:
+            with urllib.request.urlopen(candidate, timeout=15) as response:
+                return response.read()
+        except Exception:
+            continue
+    return None  # niente copertina: non è un errore
+
+
+def _mime(cover: bytes) -> str:
+    return "image/png" if cover.startswith(b"\x89PNG") else "image/jpeg"
+
+
+# --- tag, un formato alla volta ---
+def _tag_mp3(path: Path, t: TrackInfo, cover: bytes | None) -> None:
+    try:
+        tags = EasyID3(path)
+    except ID3NoHeaderError:
+        tags = EasyID3()
+    tags["title"] = t.title
+    tags["artist"] = t.artists
+    tags["albumartist"] = t.album_artist
+    tags["album"] = t.album
+    if t.year:
+        tags["date"] = t.year
+    if t.number:
+        tags["tracknumber"] = f"{t.number}/{t.total}" if t.total else str(t.number)
+    tags.save(path, v2_version=3)
+
+    if cover:
+        id3 = ID3(path)
+        id3.delall("APIC")
+        id3.add(APIC(encoding=3, mime=_mime(cover), type=3, desc="Cover", data=cover))
+        id3.save(path, v2_version=3)
+
+
+def _tag_m4a(path: Path, t: TrackInfo, cover: bytes | None) -> None:
+    audio = MP4(path)
+    if audio.tags is None:
+        audio.add_tags()
+    audio["\xa9nam"] = [t.title]
+    audio["\xa9ART"] = [t.artists]
+    audio["aART"] = [t.album_artist]
+    audio["\xa9alb"] = [t.album]
+    if t.year:
+        audio["\xa9day"] = [t.year]
+    if t.number:
+        audio["trkn"] = [(t.number, t.total)]
+    if cover:
+        image_format = MP4Cover.FORMAT_PNG if _mime(cover) == "image/png" else MP4Cover.FORMAT_JPEG
+        audio["covr"] = [MP4Cover(cover, imageformat=image_format)]
+    audio.save()
+
+
+def _tag_opus(path: Path, t: TrackInfo, cover: bytes | None) -> None:
+    audio = OggOpus(path)
+    audio["title"] = [t.title]
+    audio["artist"] = [t.artists]
+    audio["albumartist"] = [t.album_artist]
+    audio["album"] = [t.album]
+    if t.year:
+        audio["date"] = [t.year]
+    if t.number:
+        audio["tracknumber"] = [str(t.number)]
+        if t.total:
+            audio["tracktotal"] = [str(t.total)]
+    if cover:
+        picture = Picture()
+        picture.type = 3  # copertina anteriore
+        picture.mime = _mime(cover)
+        picture.desc = "Cover"
+        picture.data = cover
+        audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode("ascii")]
+    audio.save()
+
+
+_TAGGERS = {".mp3": _tag_mp3, ".m4a": _tag_m4a, ".opus": _tag_opus}
+
+
+def write_tags(path: Path, t: TrackInfo, cover: bytes | None) -> None:
+    _TAGGERS[path.suffix.lower()](path, t, cover)
+
+
+# --- download ---
+def _existing(folder: Path, stem: str) -> Path | None:
+    """Il brano è già presente, in qualsiasi formato?"""
+    for ext in sorted(AUDIO_EXTS):
+        candidate = folder / f"{stem}{ext}"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def download_one(t: TrackInfo, music_dir: Path, covers: dict[str, bytes | None]) -> Path:
+    folder = music_dir / safe(t.album_artist) / safe(t.album)
+    stem = safe(t.title)
+    present = _existing(folder, stem)
+    if present is not None:
+        return present  # già scaricato (anche in un altro formato): niente doppioni
+
+    source_format, codec = FORMATS[D.format]
+    postprocessor = {"key": "FFmpegExtractAudio", "preferredcodec": codec}
+    if codec == "mp3":
+        postprocessor["preferredquality"] = str(D.mp3_bitrate)  # kbps
+
+    with tempfile.TemporaryDirectory(prefix="pld-") as tmp:
+        options = {
+            "format": source_format,
+            "outtmpl": str(Path(tmp) / "%(id)s.%(ext)s"),
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "logger": _Silent(),
+            "postprocessors": [postprocessor],
+        }
+        with YoutubeDL(options) as ydl:
+            ydl.download([f"https://music.youtube.com/watch?v={t.video_id}"])
+
+        source = Path(tmp) / f"{t.video_id}.{codec}"
+        if not source.exists():
+            raise RuntimeError(f"file {codec} non prodotto (ffmpeg installato e completo?)")
+
+        if t.cover_url not in covers:  # una copertina per album, scaricata una volta
+            covers[t.cover_url] = fetch_cover(t.cover_url)
+        write_tags(source, t, covers[t.cover_url])
+
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / f"{stem}.{codec}"
+        shutil.move(source, dest)
+    return dest
+
+
+def download_tracks(
+    tracks: list[TrackInfo],
+    music_dir: Path,
+    progress: Callable[[int, int, str], None],
+    on_ready: Callable[[TrackInfo, Path], None] | None = None,
+) -> tuple[int, list[str]]:
+    """Scarica tutte le tracce. Restituisce (riuscite, messaggi di errore).
+
+    on_ready viene chiamata appena un brano è pronto, senza aspettare gli altri.
+    """
+    done = 0
+    errors: list[str] = []
+    covers: dict[str, bytes | None] = {}
+    for i, t in enumerate(tracks, 1):
+        progress(i, len(tracks), t.title)
+        try:
+            path = download_one(t, music_dir, covers)
+        except Exception as e:
+            errors.append(f"{t.title}: {e}")
+            continue
+        done += 1
+        if on_ready:
+            try:
+                on_ready(t, path)
+            except Exception as e:  # un problema con la coda non ferma i download
+                errors.append(f"{t.title} (coda): {e}")
+    return done, errors
