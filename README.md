@@ -4,8 +4,6 @@ A music player for the terminal, built with [Textual](https://textual.textualize
 [mpv](https://mpv.io/). It plays your local library and, when a song isn't there, finds it on
 YouTube Music and downloads it with the right tags into `Artist/Album/Title.ext`.
 
-> The interface is in Italian.
-
 ## Features
 
 - **Local library** indexed in SQLite (fast search, accent-insensitive, incremental rescans).
@@ -25,7 +23,7 @@ YouTube Music and downloads it with the right tags into `Artist/Album/Title.ext`
 ## Install
 
 ```bash
-git clone https://github.com/<your-user>/pld.git
+git clone https://github.com/tommi-io/pld.git
 cd pld
 uv tool install .      # puts `pld` on your PATH
 # or, without installing:
