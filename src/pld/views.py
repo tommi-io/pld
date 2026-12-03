@@ -1,18 +1,23 @@
-"""Le viste della libreria. Ognuna è un widget con la stessa piccola interfaccia:
+"""The library views. Each one is a widget with the same small interface:
 
-    NAME             nome usato in config.toml (views.enabled)
-    LABEL            testo della scheda
-    LOCAL            True se si aggiorna con la ricerca locale
-    load(query)      riempie la vista (solo se LOCAL)
-    total            quanti risultati ha dopo load()
-    selected_tracks()  i brani sotto il cursore (per i tasti a / A)
+    NAME               name used in config.toml (views.enabled)
+    LABEL              text of the tab
+    LOCAL              True if it is refreshed by the local search
+    ONLINE_FALLBACK    (optional, default True) Enter in the search box with no local
+                       results goes on to search online
+    load(query)        fills the view (only if LOCAL)
+    total              how many results it has after load()
+    selected_tracks()  the songs under the cursor (for the add / play-next keys)
 
-Per aggiungere una vista: scrivi la classe qui sotto e inseriscila in AVAILABLE.
+To add a view: write the class below and put it in AVAILABLE.
 """
+
+from pathlib import Path
 
 from rich.text import Text
 from textual.widgets import DataTable, Tree
 
+from . import playlists
 from .library import (
     Album,
     Track,
@@ -24,21 +29,27 @@ from .library import (
     search_artists,
 )
 from .online import OnlineAlbum
+from .playlists import PlaylistEntry, PlaylistRef
+from .settings import load_settings
+from .text import normalize
+
+P = load_settings()[0].colors
 
 
 def track_label(track: Track, album_artist: str) -> Text:
     label = f"{track.track:02d}  {track.title}" if track.track else track.title
-    if track.artist != album_artist:  # ospiti, compilation
+    if track.artist != album_artist:  # guests, compilations
         label += f"  —  {track.artist}"
     return Text(label)
 
 
 class LibraryTree(Tree):
-    """Base delle viste ad albero: i figli si caricano alla prima apertura."""
+    """Base of the tree views: children are loaded the first time a node is opened."""
 
     NAME = ""
     LABEL = ""
     LOCAL = True
+    ONLINE_FALLBACK = True
 
     def __init__(self, **kwargs) -> None:
         super().__init__(self.LABEL, **kwargs)
@@ -55,19 +66,19 @@ class LibraryTree(Tree):
             return album_tracks(data)
         if isinstance(data, Track):
             return [data]
-        if isinstance(data, str):  # un artista
+        if isinstance(data, str):  # an artist
             return artist_tracks(data)
         return []
 
     def on_tree_node_expanded(self, event: Tree.NodeExpanded) -> None:
         node = event.node
         if node.children:
-            return  # già caricato
+            return  # already loaded
         data = node.data
         if isinstance(data, Album):
             for t in album_tracks(data):
                 node.add_leaf(track_label(t, data.artist), data=t)
-        elif isinstance(data, str):  # un artista: i suoi album
+        elif isinstance(data, str):  # an artist: their albums
             for a in artist_albums(data):
                 node.add(Text(a.album), data=a)
 
@@ -100,6 +111,75 @@ class ArtistView(LibraryTree):
         self.border_title = f"Artists ({self.total})"
 
 
+class PlaylistsView(LibraryTree):
+    """Playlists (M3U8 files) and their songs. The search box filters playlists by name."""
+
+    NAME = "playlists"
+    LABEL = "Playlists"
+    ONLINE_FALLBACK = False  # filtering playlists by name must not jump to the online search
+
+    def load(self, query: str) -> None:
+        self.clear()
+        directory = playlists.playlist_dir()
+        words = normalize(query).split()
+        names = [
+            n for n in playlists.list_playlists(directory) if all(w in normalize(n) for w in words)
+        ]
+        for name in names:
+            count = playlists.count_entries(directory, name)
+            self.root.add(Text(f"{name}  ({count})"), data=PlaylistRef(name))
+        self.root.expand()
+        self.total = len(names)
+        self.border_title = f"Playlists ({self.total})"
+
+    def _fill(self, node) -> list:
+        """(Re)load the songs of a playlist node. Returns the new children."""
+        node.remove_children()
+        try:
+            tracks = playlists.read_playlist(playlists.playlist_dir(), node.data.name)
+        except OSError:  # the file disappeared
+            tracks = []
+        for i, track in enumerate(tracks):
+            exists = Path(track.path).exists()
+            label = f"{i + 1:02d}  {track.artist} — {track.title}"
+            if not exists:
+                label += "  (missing file)"
+            node.add_leaf(
+                Text(label, style="" if exists else P.muted),
+                data=PlaylistEntry(node.data.name, i, track),
+            )
+        node.set_label(Text(f"{node.data.name}  ({len(tracks)})"))
+        return list(node.children)
+
+    def reload_playlist(self, node, select_index: int | None = None) -> None:
+        """Refresh one playlist after a change and put the cursor back on a song (or the playlist)."""
+        children = self._fill(node)
+        if select_index is not None and children:
+            self.move_cursor(children[min(select_index, len(children) - 1)])
+        else:
+            self.move_cursor(node)
+
+    def on_tree_node_expanded(self, event: Tree.NodeExpanded) -> None:
+        # the base class also receives this event and ignores playlist nodes
+        node = event.node
+        if isinstance(node.data, PlaylistRef) and not node.children:
+            self._fill(node)
+
+    def selected_tracks(self) -> list[Track]:
+        node = self.cursor_node
+        data = node.data if node is not None else None
+        if isinstance(data, PlaylistRef):
+            try:
+                tracks = playlists.read_playlist(playlists.playlist_dir(), data.name)
+            except OSError:
+                return []
+        elif isinstance(data, PlaylistEntry):
+            tracks = [data.track]
+        else:
+            return []
+        return [t for t in tracks if Path(t.path).exists()]  # missing files can't be played
+
+
 class SongsView(DataTable):
     NAME = "all"
     LABEL = "Songs"
@@ -113,7 +193,7 @@ class SongsView(DataTable):
     def load(self, query: str) -> None:
         if not self.columns:
             self.add_columns("Title", "Album", "Artist")
-        self.clear()  # svuota le righe, tiene le colonne
+        self.clear()  # clears the rows, keeps the columns
         self.tracks = search(query, limit=None)
         self.add_rows((Text(t.title), Text(t.album), Text(t.artist)) for t in self.tracks)
         self.total = len(self.tracks)
@@ -128,11 +208,11 @@ class SongsView(DataTable):
 class OnlineView(DataTable):
     NAME = "online"
     LABEL = "Online"
-    LOCAL = False  # si aggiorna solo con una ricerca di rete
+    LOCAL = False  # only updated by a network search
 
     def __init__(self, **kwargs) -> None:
         super().__init__(cursor_type="row", **kwargs)
-        self.items: list = []  # OnlineAlbum e OnlineSong
+        self.items: list = []  # OnlineAlbum and OnlineSong
 
     def on_mount(self) -> None:
         self._ensure_columns()
@@ -155,7 +235,9 @@ class OnlineView(DataTable):
         self.border_title = f"Online ({len(items)})"
 
     def selected_tracks(self) -> list[Track]:
-        return []  # qui Invio scarica: non ci sono brani locali da accodare
+        return []  # Enter downloads here: there are no local songs to queue
 
 
-AVAILABLE = {cls.NAME: cls for cls in (AlbumView, ArtistView, SongsView, OnlineView)}
+AVAILABLE = {
+    cls.NAME: cls for cls in (AlbumView, ArtistView, PlaylistsView, SongsView, OnlineView)
+}

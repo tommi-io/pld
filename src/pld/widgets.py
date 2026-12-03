@@ -1,4 +1,4 @@
-"""Widget dell'interfaccia: barra in riproduzione, schede delle viste, pannello comandi."""
+"""Interface widgets: the now-playing bar, the view tabs and the commands panel."""
 
 from rich.text import Text
 from textual.widgets import Static
@@ -17,7 +17,7 @@ _KEYS = _SETTINGS.keys
 
 
 def _keys(*actions: str) -> str:
-    """Il testo dei tasti di una o più azioni, come nel config: 'n  b'."""
+    """The keys of one or more actions as shown in the panel: 'n  b'."""
     return "  ".join(display_key(_KEYS[name]) for name in actions)
 
 
@@ -35,11 +35,16 @@ HELP = [
         ("Enter", "Open album/artist, queue song"),
         (_keys("add"), "Add to queue"),
         (_keys("add_next"), "Play after the current song"),
+        (_keys("add_to_playlist"), "Add to a playlist"),
     ]),
     ("Queue", [
         ("Enter", "Play this song"),
-        (_keys("remove"), "Remove from queue"),
+        (_keys("remove"), "Remove from the queue"),
         (_keys("clear_queue"), "Clear the queue and stop"),
+    ]),
+    ("Playlists", [
+        (_keys("remove"), "Remove song / delete playlist"),
+        (_keys("playlist_move_down", "playlist_move_up"), "Move song down / up"),
     ]),
     ("Online", [
         ("Enter", "Download song or album"),
@@ -57,7 +62,7 @@ HELP = [
 
 
 class NowPlaying(Static):
-    """Barra in basso: titolo, artista, tempo, avanzamento, volume."""
+    """Bottom bar: title, artist, time, progress and volume."""
 
     _last_key: tuple | None = None
 
@@ -81,7 +86,7 @@ class NowPlaying(Static):
 
         key = (track.path, player.paused, vol, left, right, filled, width)
         if key == self._last_key:
-            return  # niente di visibile è cambiato: non ridisegno
+            return  # nothing visible changed: do not redraw
         self._last_key = key
 
         icon = "‖" if player.paused else "▶"
@@ -100,11 +105,11 @@ class NowPlaying(Static):
 
 
 class ViewTabs(Static):
-    """Riga con i nomi delle viste attive: quella in uso è evidenziata."""
+    """Row with the names of the active views: the current one is highlighted."""
 
     def __init__(self, labels: dict[str, str], **kwargs) -> None:
         super().__init__(**kwargs)
-        self.tab_labels = labels  # nome della vista -> etichetta
+        self.tab_labels = labels  # view name -> label
 
     def show(self, current: str, status: str = "") -> None:
         text = Text()
@@ -123,7 +128,7 @@ class ViewTabs(Static):
 
 
 class HelpPane(Static):
-    """Pannello laterale con i comandi, nascosto finché non premi ?."""
+    """Side panel with the commands, hidden until you press ?."""
 
     def on_mount(self) -> None:
         self.border_title = "Commands"
