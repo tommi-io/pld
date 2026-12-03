@@ -22,36 +22,36 @@ def _keys(*actions: str) -> str:
 
 
 HELP = [
-    ("Riproduzione", [
-        (_keys("play_pause"), "Pausa / riprendi"),
-        (_keys("next", "prev"), "Successivo / precedente"),
+    ("Playback", [
+        (_keys("play_pause"), "Pause / resume"),
+        (_keys("next", "prev"), "Next / previous"),
         (_keys("seek_back", "seek_forward"), f"−{_SEEK} s / +{_SEEK} s"),
         (_keys("volume_up", "volume_down"), f"Volume ±{_STEP}"),
     ]),
-    ("Libreria", [
-        (_keys("cycle_view"), "Cambia vista"),
-        (_keys("search"), "Cerca (Invio o Esc per uscire)"),
-        (_keys("online"), "Cerca online il testo scritto"),
-        ("Invio", "Apri album/artista, accoda brano"),
-        (_keys("add"), "Aggiungi alla coda"),
-        (_keys("add_next"), "Suona dopo il brano attuale"),
+    ("Library", [
+        (_keys("cycle_view"), "Switch view"),
+        (_keys("search"), "Search (Enter or Esc to leave)"),
+        (_keys("online"), "Search online for the typed text"),
+        ("Enter", "Open album/artist, queue song"),
+        (_keys("add"), "Add to queue"),
+        (_keys("add_next"), "Play after the current song"),
     ]),
-    ("Coda", [
-        ("Invio", "Suona questo brano"),
-        (_keys("remove"), "Rimuovi dalla coda"),
-        (_keys("clear_queue"), "Svuota la coda e ferma"),
+    ("Queue", [
+        ("Enter", "Play this song"),
+        (_keys("remove"), "Remove from queue"),
+        (_keys("clear_queue"), "Clear the queue and stop"),
     ]),
     ("Online", [
-        ("Invio", "Scarica brano o album"),
+        ("Enter", "Download song or album"),
     ]),
-    ("Spostarsi", [
-        (_keys("down", "up"), "Giù / su"),
-        (_keys("top", "bottom"), "Inizio / fine"),
-        (_keys("focus_library", "focus_queue"), "Libreria / coda"),
+    ("Navigation", [
+        (_keys("down", "up"), "Down / up"),
+        (_keys("top", "bottom"), "Top / bottom"),
+        (_keys("focus_library", "focus_queue"), "Library / queue"),
     ]),
-    ("Altro", [
-        (_keys("help"), "Mostra / nascondi comandi"),
-        (_keys("quit"), "Esci"),
+    ("Other", [
+        (_keys("help"), "Show / hide commands"),
+        (_keys("quit"), "Quit"),
     ]),
 ]
 
@@ -70,7 +70,7 @@ class NowPlaying(Static):
             key = ("idle", width)
             if key != self._last_key:
                 self._last_key = key
-                self.update(Text("Niente in riproduzione", style=P.muted))
+                self.update(Text("Nothing playing", style=P.muted))
             return
 
         vol = f"vol {int(player.volume)}%"
@@ -126,7 +126,7 @@ class HelpPane(Static):
     """Pannello laterale con i comandi, nascosto finché non premi ?."""
 
     def on_mount(self) -> None:
-        self.border_title = "Comandi"
+        self.border_title = "Commands"
         text = Text()
         key_width = max(len(k) for _, rows in HELP for k, _ in rows) + 2
         for i, (section, rows) in enumerate(HELP):

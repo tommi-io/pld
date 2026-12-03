@@ -169,7 +169,7 @@ def download_one(t: TrackInfo, music_dir: Path, covers: dict[str, bytes | None])
 
         source = Path(tmp) / f"{t.video_id}.{codec}"
         if not source.exists():
-            raise RuntimeError(f"file {codec} non prodotto (ffmpeg installato e completo?)")
+            raise RuntimeError(f"{codec} file not produced (is ffmpeg installed and complete?)")
 
         if t.cover_url not in covers:  # una copertina per album, scaricata una volta
             covers[t.cover_url] = fetch_cover(t.cover_url)
@@ -206,5 +206,5 @@ def download_tracks(
             try:
                 on_ready(t, path)
             except Exception as e:  # un problema con la coda non ferma i download
-                errors.append(f"{t.title} (coda): {e}")
+                errors.append(f"{t.title} (queue): {e}")
     return done, errors

@@ -44,28 +44,28 @@ THEME = Theme(
 
 # nome in config.toml [keys] -> (azione della TUI, descrizione)
 ACTIONS = {
-    "play_pause": ("play_pause", "Pausa"),
-    "next": ("skip_next", "Avanti"),
-    "prev": ("skip_prev", "Indietro"),
+    "play_pause": ("play_pause", "Pause"),
+    "next": ("skip_next", "Next"),
+    "prev": ("skip_prev", "Previous"),
     "seek_back": (f"seek(-{SEEK})", f"−{SEEK}s"),
     "seek_forward": (f"seek({SEEK})", f"+{SEEK}s"),
     "volume_up": (f"volume({VOLUME_STEP})", "Vol+"),
     "volume_down": (f"volume(-{VOLUME_STEP})", "Vol−"),
-    "cycle_view": ("toggle_view", "Cambia vista"),
-    "search": ("focus_search", "Cerca"),
-    "online": ("go_online", "Cerca online"),
-    "add": ("add", "Aggiungi"),
-    "add_next": ("add_next", "Suona dopo"),
-    "remove": ("remove_selected", "Rimuovi"),
-    "clear_queue": ("clear_queue", "Svuota coda"),
-    "focus_library": ("focus_pane('library')", "Libreria"),
-    "focus_queue": ("focus_pane('queue')", "Coda"),
-    "down": ("move(1)", "Giù"),
-    "up": ("move(-1)", "Su"),
-    "top": ("jump('top')", "Inizio"),
-    "bottom": ("jump('bottom')", "Fine"),
-    "help": ("toggle_help", "Comandi"),
-    "quit": ("quit", "Esci"),
+    "cycle_view": ("toggle_view", "Switch view"),
+    "search": ("focus_search", "Search"),
+    "online": ("go_online", "Search online"),
+    "add": ("add", "Add"),
+    "add_next": ("add_next", "Play next"),
+    "remove": ("remove_selected", "Remove"),
+    "clear_queue": ("clear_queue", "Clear queue"),
+    "focus_library": ("focus_pane('library')", "Library"),
+    "focus_queue": ("focus_pane('queue')", "Queue"),
+    "down": ("move(1)", "Down"),
+    "up": ("move(-1)", "Up"),
+    "top": ("jump('top')", "Top"),
+    "bottom": ("jump('bottom')", "Bottom"),
+    "help": ("toggle_help", "Commands"),
+    "quit": ("quit", "Quit"),
 }
 
 # mentre scrivi nella ricerca si disattivano le azioni con tasti "da testo" (lettere, spazio, frecce...)
@@ -149,16 +149,16 @@ class PldApp(App):
         for n in S.views:
             if n not in AVAILABLE:
                 warnings.append(
-                    f"views.enabled: vista sconosciuta '{n}' (disponibili: {', '.join(AVAILABLE)})"
+                    f"views.enabled: unknown view '{n}' (available: {', '.join(AVAILABLE)})"
                 )
         if not self.view_names:
-            warnings.append("views.enabled: nessuna vista valida, uso quelle predefinite")
+            warnings.append("views.enabled: no valid view, using the defaults")
             self.view_names = list(AVAILABLE)
 
         # notifiche desktop: servono notify-send (libnotify) e, in config, enabled = true
         notify_on = S.notifications.enabled
         if notify_on and shutil.which("notify-send") is None:
-            warnings.append("Notifiche disattivate: notify-send non trovato (sudo dnf install libnotify)")
+            warnings.append("Notifications disabled: notify-send not found (sudo dnf install libnotify)")
             notify_on = False
         self.notifier = Notifier(notify_on, S.notifications.cover, S.notifications.timeout_seconds)
         self._notified: tuple | None = None  # (posizione, percorso) dell'ultimo brano notificato
@@ -181,8 +181,8 @@ class PldApp(App):
     def compose(self) -> ComposeResult:
         yield Input(
             placeholder=(
-                f"Cerca artista, album o titolo  ( {display_key(S.keys['search'])} )"
-                f"   ·   {display_key(S.keys['help'], first_only=True)} comandi"
+                f"Search artist, album or title  ( {display_key(S.keys['search'])} )"
+                f"   ·   {display_key(S.keys['help'], first_only=True)} commands"
             ),
             id="search",
         )
@@ -205,8 +205,8 @@ class PldApp(App):
         self.library_views = {n: self.query_one(f"#view-{n}") for n in self.view_names}
         self.query_one("#library").styles.width = f"{100 - S.queue_width}fr"
         self.query_one("#queue").styles.width = f"{S.queue_width}fr"
-        self.query_one("#queue", DataTable).add_columns("", "Titolo", "Artista")
-        self.query_one(NowPlaying).border_title = "In riproduzione"
+        self.query_one("#queue", DataTable).add_columns("", "Title", "Artist")
+        self.query_one(NowPlaying).border_title = "Now playing"
         self.render_queue()
         self.apply_view()
 
@@ -240,7 +240,7 @@ class PldApp(App):
             table.add_row(Text(mark), Text(t.title), Text(t.artist))
         if self.queue:
             table.move_cursor(row=min(row, len(self.queue) - 1))
-        table.border_title = f"Coda ({len(self.queue)})"
+        table.border_title = f"Queue ({len(self.queue)})"
 
     async def enqueue(
         self, tracks: list[Track], play_next: bool = False, notify: bool = True
@@ -251,12 +251,12 @@ class PldApp(App):
             for t in reversed(tracks):  # ognuna va "subito dopo l'attuale": all'indietro resta l'ordine giusto
                 await self.player.play_next(t.path)
             self.queue[at:at] = tracks
-            message = f"Subito dopo l'attuale: {len(tracks)}"
+            message = f"Playing next: {len(tracks)}"
         else:  # niente in riproduzione: coincide con accodare, e parte
             for t in tracks:
                 await self.player.enqueue(t.path)
                 self.queue.append(t)
-            message = f"Aggiunti alla coda: {len(tracks)}"
+            message = f"Added to queue: {len(tracks)}"
         self.render_queue()
         self.maybe_notify()
         if notify:
@@ -310,13 +310,13 @@ class PldApp(App):
     def go_online(self) -> None:
         if "online" not in self.library_views:
             self.notify(
-                'La vista Online non è attiva: aggiungi "online" a views.enabled in config.toml',
+                'The Online view is disabled: add "online" to views.enabled in config.toml',
                 severity="warning",
             )
             return
         query = self.query_text.strip()
         if not query:
-            self.notify("Scrivi cosa cercare (/), poi Invio", severity="warning")
+            self.notify("Type what to search for (/), then press Enter", severity="warning")
             return
         if self.view != "online":
             self.view = "online"
@@ -327,20 +327,20 @@ class PldApp(App):
     @work(exclusive=True, group="online")
     async def online_search(self, query: str) -> None:
         view: OnlineView = self.library_views["online"]
-        view.border_title = "Online — ricerca in corso…"
+        view.border_title = "Online — searching…"
         try:
             albums, songs = await asyncio.to_thread(online.search, query)
         except Exception as e:
-            view.border_title = "Online — errore"
+            view.border_title = "Online — error"
             self.notify(
-                f"Ricerca online non riuscita: {escape(str(e))[:100]}",
+                f"Online search failed: {escape(str(e))[:100]}",
                 severity="error",
             )
             return
 
         view.set_results([*albums, *songs])
         if not view.items:
-            self.notify("Nessun risultato online")
+            self.notify("No online results")
 
     def set_status(self, text: str) -> None:
         self.download_status = text
@@ -367,13 +367,13 @@ class PldApp(App):
                     tracks, self.music_dir, progress, ready
                 )
                 if done:
-                    self.call_from_thread(self.set_status, "⇣ aggiorno la libreria…")
+                    self.call_from_thread(self.set_status, "⇣ updating library…")
                     scan(self.music_dir)
             except Exception as e:
                 self.call_from_thread(self.set_status, "")
                 self.call_from_thread(
                     self.notify,
-                    f"Download non riuscito: {escape(str(e))[:120]}",
+                    f"Download failed: {escape(str(e))[:120]}",
                     severity="error",
                 )
                 return
@@ -382,15 +382,15 @@ class PldApp(App):
             if errors:
                 self.call_from_thread(
                     self.notify,
-                    f"Scaricati {done}/{len(tracks)}. Primo errore: {escape(errors[0])[:120]}",
+                    f"Downloaded {done}/{len(tracks)}. First error: {escape(errors[0])[:120]}",
                     severity="warning",
                     timeout=10,
                 )
             else:
                 msg = (
-                    "Scaricato e accodato 1 brano"
+                    "Downloaded and queued 1 song"
                     if done == 1
-                    else f"Scaricati e accodati {done} brani"
+                    else f"Downloaded and queued {done} songs"
                 )
                 self.call_from_thread(self.notify, msg)
 
@@ -429,13 +429,13 @@ class PldApp(App):
     @on(DataTable.RowSelected, "OnlineView")
     def online_selected(self, event: DataTable.RowSelected) -> None:
         if self.music_dir is None:
-            self.notify("Imposta prima la cartella con: pld config", severity="error")
+            self.notify("Set the music folder first with: pld config", severity="error")
             return
         item = event.data_table.items[event.cursor_row]
         if self._dl_lock.locked():
-            self.notify("In coda: parte dopo il download in corso")
+            self.notify("Queued: starts after the current download")
         else:
-            self.notify("Download avviato")
+            self.notify("Download started")
         self.start_download(item)
 
     @on(Tree.NodeSelected)
@@ -530,7 +530,7 @@ class PldApp(App):
             return
         self.queue.clear()
         self.render_queue()
-        self.notify("Coda svuotata")
+        self.notify("Queue cleared")
 
     async def action_play_pause(self) -> None:
         await self.run_player(self.player.toggle_pause())

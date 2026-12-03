@@ -1,34 +1,37 @@
-"""Tasti predefiniti e piccole utilità per mostrarli e controllarli.
+"""Default keys, plus small helpers to display and check them.
 
-Non dipende da Textual: serve sia a settings.py (validazione) sia alla TUI.
-I nomi dei tasti sono quelli di Textual: lettere (a, A), simboli (/ plus minus),
+It does not depend on Textual: both settings.py (validation) and the TUI use it.
+Key names are Textual's: letters (a, A), symbols (/ plus minus),
 left right up down, ctrl+d, f1, question_mark...
 """
 
-# azione: (tasto predefinito, descrizione che finisce in config.toml)
+# action: (default key, description that ends up in config.toml)
 KEYS = {
-    "play_pause": ("p", "pausa / riprendi"),
-    "next": ("n", "brano successivo"),
-    "prev": ("b", "brano precedente"),
-    "seek_back": ("left", "indietro nel brano"),
-    "seek_forward": ("right", "avanti nel brano"),
-    "volume_up": ("plus", "volume su"),
-    "volume_down": ("minus", "volume giù"),
-    "cycle_view": ("v", "cambia vista"),
-    "search": ("/", "vai alla ricerca"),
-    "online": ("o", "cerca online il testo scritto"),
-    "add": ("a", "aggiungi alla coda"),
-    "add_next": ("A", "suona dopo il brano attuale"),
-    "remove": ("d", "rimuovi dalla coda"),
-    "clear_queue": ("D", "svuota la coda e ferma"),
-    "focus_library": ("h", "vai alla libreria"),
-    "focus_queue": ("l", "vai alla coda"),
-    "down": ("j", "cursore giù"),
-    "up": ("k", "cursore su"),
-    "top": ("g", "in cima alla lista"),
-    "bottom": ("G", "in fondo alla lista"),
-    "help": ("question_mark,f1", "mostra / nascondi i comandi"),
-    "quit": ("q", "esci"),
+    "play_pause": ("p", "pause / resume"),
+    "next": ("n", "next song"),
+    "prev": ("b", "previous song"),
+    "seek_back": ("left", "seek backward"),
+    "seek_forward": ("right", "seek forward"),
+    "volume_up": ("plus", "volume up"),
+    "volume_down": ("minus", "volume down"),
+    "cycle_view": ("v", "switch view"),
+    "search": ("/", "go to the search box"),
+    "online": ("o", "search online for the typed text"),
+    "add": ("a", "add to queue"),
+    "add_next": ("A", "play after the current song"),
+    "add_to_playlist": ("P", "add to a playlist"),
+    "remove": ("d", "remove from queue / playlist"),
+    "clear_queue": ("D", "clear the queue and stop"),
+    "playlist_move_up": ("K", "move the song up in its playlist"),
+    "playlist_move_down": ("J", "move the song down in its playlist"),
+    "focus_library": ("h", "go to the library"),
+    "focus_queue": ("l", "go to the queue"),
+    "down": ("j", "cursor down"),
+    "up": ("k", "cursor up"),
+    "top": ("g", "jump to the top of the list"),
+    "bottom": ("G", "jump to the bottom of the list"),
+    "help": ("question_mark,f1", "show / hide the commands"),
+    "quit": ("q", "quit"),
 }
 
 _NAMES = {
@@ -40,8 +43,8 @@ _NAMES = {
     "minus": "−",
     "question_mark": "?",
     "slash": "/",
-    "space": "Spazio",
-    "enter": "Invio",
+    "space": "Space",
+    "enter": "Enter",
     "escape": "Esc",
     "tab": "Tab",
     "comma": ",",
@@ -51,13 +54,12 @@ _NAMES = {
     "semicolon": ";",
 }
 
-
-# tasti con cui il campo di ricerca scrive o muove il cursore
+# keys the search box uses to type or to move its cursor
 _TEXT_EDITING = {
     "space", "left", "right", "up", "down", "home", "end",
     "enter", "tab", "backspace", "delete",
 }
-# nomi di Textual dei simboli (lo stesso tasto che scrive un carattere)
+# Textual names of symbols (the same key that types a character)
 _SYMBOLS = {
     "plus", "minus", "question_mark", "slash", "backslash", "comma", "full_stop",
     "equals_sign", "colon", "semicolon", "underscore", "asterisk", "apostrophe",
@@ -70,7 +72,7 @@ _SYMBOLS = {
 
 
 def types_text(spec: str) -> bool:
-    """Almeno uno dei tasti serve anche a scrivere o muovere il cursore in un campo di testo."""
+    """True if at least one of the keys also types or moves the cursor in a text field."""
     for token in spec.split(","):
         token = token.strip()
         if len(token) == 1 or token in _TEXT_EDITING or token in _SYMBOLS:
@@ -89,7 +91,7 @@ def _pretty(key: str) -> str:
 
 
 def display_key(spec: str, first_only: bool = False) -> str:
-    """'question_mark,f1' -> '? F1'. Con first_only solo il primo tasto."""
+    """'question_mark,f1' -> '? F1'. With first_only, just the first key."""
     parts = [p.strip() for p in spec.split(",") if p.strip()]
     if first_only:
         parts = parts[:1]
@@ -97,13 +99,13 @@ def display_key(spec: str, first_only: bool = False) -> str:
 
 
 def find_conflicts(keys: dict[str, str]) -> list[str]:
-    """Avvisi per i tasti assegnati a più di un'azione."""
+    """Warnings for keys assigned to more than one action."""
     owners: dict[str, list[str]] = {}
     for action, spec in keys.items():
         for token in spec.split(","):
             owners.setdefault(token.strip(), []).append(action)
     return [
-        f"keys: il tasto '{token}' è assegnato a più azioni ({', '.join(actions)})"
+        f"keys: key '{token}' is assigned to more than one action ({', '.join(actions)})"
         for token, actions in owners.items()
         if len(actions) > 1
     ]

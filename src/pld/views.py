@@ -88,7 +88,7 @@ class AlbumView(LibraryTree):
 
 class ArtistView(LibraryTree):
     NAME = "artist"
-    LABEL = "Artisti"
+    LABEL = "Artists"
 
     def load(self, query: str) -> None:
         self.clear()
@@ -97,12 +97,12 @@ class ArtistView(LibraryTree):
             self.root.add(Text(name), data=name)
         self.root.expand()
         self.total = len(artists)
-        self.border_title = f"Artisti ({self.total})"
+        self.border_title = f"Artists ({self.total})"
 
 
 class SongsView(DataTable):
     NAME = "all"
-    LABEL = "Brani"
+    LABEL = "Songs"
     LOCAL = True
 
     def __init__(self, **kwargs) -> None:
@@ -112,12 +112,12 @@ class SongsView(DataTable):
 
     def load(self, query: str) -> None:
         if not self.columns:
-            self.add_columns("Titolo", "Album", "Artista")
+            self.add_columns("Title", "Album", "Artist")
         self.clear()  # svuota le righe, tiene le colonne
         self.tracks = search(query, limit=None)
         self.add_rows((Text(t.title), Text(t.album), Text(t.artist)) for t in self.tracks)
         self.total = len(self.tracks)
-        self.border_title = f"Brani ({self.total})"
+        self.border_title = f"Songs ({self.total})"
 
     def selected_tracks(self) -> list[Track]:
         if not self.tracks:
@@ -140,7 +140,7 @@ class OnlineView(DataTable):
 
     def _ensure_columns(self) -> None:
         if not self.columns:
-            self.add_columns("Tipo", "Titolo", "Artista", "Album / anno")
+            self.add_columns("Type", "Title", "Artist", "Album / year")
 
     def set_results(self, items: list) -> None:
         self._ensure_columns()
@@ -150,7 +150,7 @@ class OnlineView(DataTable):
             if isinstance(item, OnlineAlbum):
                 row = ("Album", item.title, item.artists, item.year)
             else:
-                row = ("Brano", item.title, item.artists, item.album)
+                row = ("Song", item.title, item.artists, item.album)
             self.add_row(*(Text(cell) for cell in row))
         self.border_title = f"Online ({len(items)})"
 

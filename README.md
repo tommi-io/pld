@@ -89,4 +89,4 @@ Albums are grouped by *album artist* (the `albumartist` tag, or the artist witho
 
 ## License
 
-Choose one (for example MIT) and add a `LICENSE` file.
+MIT

@@ -158,10 +158,10 @@ class Notifier:
             out, err = await asyncio.wait_for(process.communicate(), timeout=5)
         except FileNotFoundError:
             self.enabled = False
-            return "notify-send non trovato: installa libnotify (sudo dnf install libnotify)"
+            return "notify-send not found: install libnotify (sudo dnf install libnotify)"
         except TimeoutError:
             process.kill()
-            return "notify-send non risponde"
+            return "notify-send is not responding"
 
         if process.returncode != 0:
             self._last_id = None
