@@ -1,16 +1,21 @@
+"""State that pld writes itself (music folder, last playlist used): config.json.
+
+It lives next to config.toml, in paths.config_dir().
+"""
+
 import json
-import os
 from pathlib import Path
+
+from .paths import config_dir
 
 
 def config_path() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    return base / "pld" / "config.json"
+    return config_dir() / "config.json"
 
 
 def load() -> dict:
     try:
-        return json.loads(config_path().read_text())
+        return json.loads(config_path().read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
 
@@ -18,4 +23,4 @@ def load() -> dict:
 def save(cfg: dict) -> None:
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(cfg, indent=2))
+    path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")

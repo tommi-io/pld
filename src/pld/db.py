@@ -1,6 +1,7 @@
-import os
 import sqlite3
 from pathlib import Path
+
+from .paths import cache_dir
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -17,8 +18,7 @@ CREATE TABLE IF NOT EXISTS tracks (
 
 
 def db_path() -> Path:
-    base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return base / "pld" / "library.db"
+    return cache_dir() / "library.db"
 
 
 def connect() -> sqlite3.Connection:
