@@ -1,5 +1,4 @@
 import asyncio
-import shutil
 import threading
 from pathlib import Path
 
@@ -18,7 +17,7 @@ from textual.widgets import DataTable, Input, Tree
 from . import config, downloader, online, playlists
 from .keys import display_key, types_text
 from .library import Track
-from .notify import Notifier
+from .notify import Notifier, available as notifications_available
 from .player import Player
 from .playlists import PlaylistEntry, PlaylistRef
 from .scanner import scan
@@ -178,11 +177,13 @@ class PldApp(App):
             warnings.append("views.enabled: no valid view, using the defaults")
             self.view_names = list(AVAILABLE)
 
-        # desktop notifications: they need notify-send (libnotify) and enabled = true in the config
+        # desktop notifications: enabled in the config, and the platform's tool must be there
         notify_on = S.notifications.enabled
-        if notify_on and shutil.which("notify-send") is None:
-            warnings.append("Notifications disabled: notify-send not found (sudo dnf install libnotify)")
-            notify_on = False
+        if notify_on:
+            usable, hint = notifications_available()
+            if not usable:
+                warnings.append(f"Notifications disabled: {hint}")
+                notify_on = False
         self.notifier = Notifier(notify_on, S.notifications.cover, S.notifications.timeout_seconds)
         self._notified: tuple | None = None  # (position, path) of the last song notified
         self.startup_warnings = warnings

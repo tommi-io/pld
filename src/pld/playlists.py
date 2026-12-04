@@ -11,7 +11,6 @@ programs are not preserved.
 """
 
 import os
-import re
 import tempfile
 from pathlib import Path
 from typing import NamedTuple
@@ -19,13 +18,11 @@ from typing import NamedTuple
 from . import config
 from .db import connect
 from .library import Track
+from .paths import safe_filename
 from .settings import load_settings
 from .text import normalize
 
 S = load_settings()[0]
-
-_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-
 
 class PlaylistRef(NamedTuple):
     """A playlist node in the tree."""
@@ -43,7 +40,7 @@ class PlaylistEntry(NamedTuple):
 
 def safe_name(name: str) -> str:
     """A name that is valid as a file name: 'Road/Trip' -> 'Road_Trip'."""
-    return _BAD_CHARS.sub("_", name).strip(" .")[:100] or "Untitled"
+    return safe_filename(name, fallback="Untitled")
 
 
 def playlist_dir() -> Path | None:

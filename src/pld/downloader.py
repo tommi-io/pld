@@ -14,24 +14,22 @@ from mutagen.oggopus import OggOpus
 from yt_dlp import YoutubeDL
 
 from .online import TrackInfo
+from .paths import safe_filename
 from .scanner import AUDIO_EXTS
 from .settings import load_settings
 
 D = load_settings()[0].download
 
-# nome del formato: (quale audio chiedere a yt-dlp, codec/estensione del file finale)
-# m4a e opus non ricodificano: ffmpeg copia l'audio così com'è su YouTube
+# format name: (which audio to ask yt-dlp for, codec/extension of the final file)
+# m4a and opus are not re-encoded: ffmpeg copies the audio as it is on YouTube
 FORMATS = {
     "mp3": ("bestaudio/best", "mp3"),
     "m4a": ("bestaudio[ext=m4a]/bestaudio/best", "m4a"),
     "opus": ("bestaudio/best", "opus"),
 }
 
-_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-
-
 class _Silent:
-    """yt-dlp non deve scrivere sul terminale: la TUI lo sta usando."""
+    """yt-dlp must not write to the terminal: the TUI is using it."""
 
     def debug(self, msg): ...
     def info(self, msg): ...
@@ -40,28 +38,28 @@ class _Silent:
 
 
 def safe(name: str) -> str:
-    """Nome valido per file e cartelle: 'AC/DC' -> 'AC_DC'."""
-    return _BAD_CHARS.sub("_", name).strip(" .")[:120] or "_"
+    """A valid file or folder name: 'AC/DC' -> 'AC_DC'."""
+    return safe_filename(name)
 
 
 def fetch_cover(url: str) -> bytes | None:
     if not url:
         return None
-    big = re.sub(r"=w\d+-h\d+", "=w1000-h1000", url)  # versione più grande
+    big = re.sub(r"=w\d+-h\d+", "=w1000-h1000", url)  # larger version
     for candidate in dict.fromkeys([big, url]):
         try:
             with urllib.request.urlopen(candidate, timeout=15) as response:
                 return response.read()
         except Exception:
             continue
-    return None  # niente copertina: non è un errore
+    return None  # no cover: that is not an error
 
 
 def _mime(cover: bytes) -> str:
     return "image/png" if cover.startswith(b"\x89PNG") else "image/jpeg"
 
 
-# --- tag, un formato alla volta ---
+# --- tags, one format at a time ---
 def _tag_mp3(path: Path, t: TrackInfo, cover: bytes | None) -> None:
     try:
         tags = EasyID3(path)
@@ -116,7 +114,7 @@ def _tag_opus(path: Path, t: TrackInfo, cover: bytes | None) -> None:
             audio["tracktotal"] = [str(t.total)]
     if cover:
         picture = Picture()
-        picture.type = 3  # copertina anteriore
+        picture.type = 3  # front cover
         picture.mime = _mime(cover)
         picture.desc = "Cover"
         picture.data = cover
@@ -133,7 +131,7 @@ def write_tags(path: Path, t: TrackInfo, cover: bytes | None) -> None:
 
 # --- download ---
 def _existing(folder: Path, stem: str) -> Path | None:
-    """Il brano è già presente, in qualsiasi formato?"""
+    """Is the song already there, in any format?"""
     for ext in sorted(AUDIO_EXTS):
         candidate = folder / f"{stem}{ext}"
         if candidate.exists():
@@ -146,7 +144,7 @@ def download_one(t: TrackInfo, music_dir: Path, covers: dict[str, bytes | None])
     stem = safe(t.title)
     present = _existing(folder, stem)
     if present is not None:
-        return present  # già scaricato (anche in un altro formato): niente doppioni
+        return present  # already downloaded (even in another format): no duplicates
 
     source_format, codec = FORMATS[D.format]
     postprocessor = {"key": "FFmpegExtractAudio", "preferredcodec": codec}
@@ -171,7 +169,7 @@ def download_one(t: TrackInfo, music_dir: Path, covers: dict[str, bytes | None])
         if not source.exists():
             raise RuntimeError(f"{codec} file not produced (is ffmpeg installed and complete?)")
 
-        if t.cover_url not in covers:  # una copertina per album, scaricata una volta
+        if t.cover_url not in covers:  # one cover per album, downloaded once
             covers[t.cover_url] = fetch_cover(t.cover_url)
         write_tags(source, t, covers[t.cover_url])
 
@@ -187,9 +185,9 @@ def download_tracks(
     progress: Callable[[int, int, str], None],
     on_ready: Callable[[TrackInfo, Path], None] | None = None,
 ) -> tuple[int, list[str]]:
-    """Scarica tutte le tracce. Restituisce (riuscite, messaggi di errore).
+    """Download all the tracks. Returns (successes, error messages).
 
-    on_ready viene chiamata appena un brano è pronto, senza aspettare gli altri.
+    on_ready is called as soon as a song is ready, without waiting for the others.
     """
     done = 0
     errors: list[str] = []
@@ -205,6 +203,6 @@ def download_tracks(
         if on_ready:
             try:
                 on_ready(t, path)
-            except Exception as e:  # un problema con la coda non ferma i download
+            except Exception as e:  # a problem with the queue does not stop the downloads
                 errors.append(f"{t.title} (queue): {e}")
     return done, errors
