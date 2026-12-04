@@ -28,7 +28,8 @@ async def main() -> None:
 
     await player.enqueue("/music/a.mp3")
     await until(lambda: player.path == "/music/a.mp3", "the path of the first song")
-    assert player.index == 0, player.index
+    # path and playlist-pos arrive as separate events: wait for both, do not assume an order
+    await until(lambda: player.index == 0, "the playlist position of the first song")
     await until(lambda: player.duration == 180.0, "the duration")
 
     await player.enqueue("/music/b.mp3")  # appended: it must not change what is playing
