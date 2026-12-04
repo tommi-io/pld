@@ -1,24 +1,42 @@
 import asyncio
 import json
-import os
+import shutil
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from .paths import mpv_endpoint
 
-def socket_path() -> str:
-    runtime = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
-    return f"{runtime}/pld-mpv.sock"
+OBSERVED = ("time-pos", "duration", "pause", "path", "playlist-pos", "volume")
+
+
+async def _connect(endpoint: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open mpv's IPC: a named pipe on Windows, a Unix socket elsewhere."""
+    if sys.platform != "win32":
+        return await asyncio.open_unix_connection(endpoint)
+    # asyncio has no open_pipe_connection: build the streams by hand (Proactor loop only)
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader(limit=2**20)
+    protocol = asyncio.StreamReaderProtocol(reader)
+    transport, _ = await loop.create_pipe_connection(lambda: protocol, endpoint)
+    return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
 
 
 class Player:
-    def __init__(self, on_change: Callable[[], None] | None = None) -> None:
-        self.on_change = on_change  # chiamata a ogni variazione di stato
+    def __init__(
+        self,
+        on_change: Callable[[], None] | None = None,
+        mpv_command: list[str] | None = None,
+    ) -> None:
+        self.on_change = on_change  # called on every state change
         self.path: str | None = None
         self.position = 0.0
         self.duration = 0.0
         self.paused = False
-        self.index: int | None = None  # posizione nella playlist di mpv
+        self.index: int | None = None  # position in mpv's playlist
         self.volume = 100.0
+        self._mpv_command = mpv_command  # None: the real mpv; the tests pass a fake one
+        self._endpoint = mpv_endpoint()
         self._proc: asyncio.subprocess.Process | None = None
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -26,52 +44,72 @@ class Player:
         self._pending: dict[int, asyncio.Future] = {}
         self._next_id = 1
 
+    def _command_line(self) -> list[str]:
+        if self._mpv_command is not None:
+            return list(self._mpv_command)
+        # which() also finds mpv.exe / mpv.com on Windows
+        mpv = shutil.which("mpv")
+        if mpv is None:
+            raise RuntimeError("mpv not found: install it and make sure it is on your PATH")
+        return [mpv]
+
     async def start(self) -> None:
-        sock = socket_path()
-        Path(sock).unlink(missing_ok=True)
+        if sys.platform != "win32":
+            Path(self._endpoint).unlink(missing_ok=True)  # left over by a crash
         try:
             self._proc = await asyncio.create_subprocess_exec(
-                "mpv", "--idle=yes", "--no-video", "--no-terminal",
-                f"--input-ipc-server={sock}",
+                *self._command_line(),
+                "--idle=yes", "--no-video", "--no-terminal",
+                f"--input-ipc-server={self._endpoint}",
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
         except FileNotFoundError:
-            raise RuntimeError("mpv non trovato: sudo dnf install mpv") from None
+            raise RuntimeError("mpv not found: install it and make sure it is on your PATH") from None
 
-        # il socket compare quando mpv è pronto: riprovo per qualche secondo
+        # the socket / pipe appears when mpv is ready: retry for a few seconds
         for _ in range(50):
+            if self._proc.returncode is not None:
+                raise RuntimeError(f"mpv exited at startup (code {self._proc.returncode})")
             try:
-                self._reader, self._writer = await asyncio.open_unix_connection(sock)
+                self._reader, self._writer = await _connect(self._endpoint)
                 break
-            except (FileNotFoundError, ConnectionRefusedError):
+            except OSError:  # not there yet (Unix: missing / refused; Windows: missing / busy)
                 await asyncio.sleep(0.1)
         else:
-            raise RuntimeError("mpv non risponde")
+            raise RuntimeError("mpv is not responding")
 
         self._task = asyncio.create_task(self._read_loop())
-        for i, name in enumerate(("time-pos", "duration", "pause", "path", "playlist-pos", "volume"), start=1):
+        for i, name in enumerate(OBSERVED, start=1):
             await self.command("observe_property", i, name)
 
     async def _read_loop(self) -> None:
         assert self._reader is not None
-        while line := await self._reader.readline():
-            msg = json.loads(line)
-            if "request_id" in msg:  # risposta a un nostro comando
-                fut = self._pending.pop(msg["request_id"], None)
-                if fut and not fut.done():
-                    fut.set_result(msg)
-            elif msg.get("event") == "property-change":
-                self._on_property(msg["name"], msg.get("data"))
-        # il socket si è chiuso: sblocco chi stava aspettando
+        try:
+            while line := await self._reader.readline():
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if "request_id" in msg:  # reply to one of our commands
+                    fut = self._pending.pop(msg["request_id"], None)
+                    if fut and not fut.done():
+                        fut.set_result(msg)
+                elif msg.get("event") == "property-change":
+                    self._on_property(msg["name"], msg.get("data"))
+        except (OSError, ValueError):
+            pass  # the connection broke (on Windows a closed pipe raises instead of returning b"")
+        # the connection closed: release whoever was waiting
         for fut in self._pending.values():
             if not fut.done():
-                fut.set_exception(RuntimeError("mpv si è chiuso"))
+                fut.set_exception(RuntimeError("mpv has exited"))
+        self._pending.clear()
 
     def _on_property(self, name: str, value) -> None:
         if name == "time-pos":
             self.position = value or 0.0
-            return  # cambia troppe volte al secondo: la TUI usa un timer
+            return  # changes too many times per second: the TUI uses a timer
         if name == "duration":
             self.duration = value or 0.0
         elif name == "pause":
@@ -87,21 +125,27 @@ class Player:
 
     async def command(self, *args):
         assert self._writer is not None
+        if self._task is not None and self._task.done():
+            raise RuntimeError("mpv has exited")
         request_id = self._next_id
         self._next_id += 1
         fut = asyncio.get_running_loop().create_future()
         self._pending[request_id] = fut
 
         payload = {"command": list(args), "request_id": request_id}
-        self._writer.write(json.dumps(payload).encode() + b"\n")
-        await self._writer.drain()
+        try:
+            self._writer.write(json.dumps(payload).encode() + b"\n")
+            await self._writer.drain()
+        except OSError:  # broken socket / pipe: callers only expect RuntimeError
+            self._pending.pop(request_id, None)
+            raise RuntimeError("mpv has exited") from None
 
         reply = await fut
         if reply.get("error") != "success":
             raise RuntimeError(f"mpv: {reply.get('error')}")
         return reply.get("data")
 
-    # --- operazioni di alto livello ---
+    # --- high-level operations ---
     async def play(self, paths: list[str]) -> None:
         for i, path in enumerate(paths):
             await self.command("loadfile", path, "replace" if i == 0 else "append")
@@ -123,7 +167,7 @@ class Player:
         await self.command("set_property", "volume", volume)
 
     async def enqueue(self, path: str) -> None:
-        # append-play: accoda, e se non suona niente parte da questo brano
+        # append-play: add to the queue, and if nothing is playing start from this song
         await self.command("loadfile", path, "append-play")
 
     async def play_index(self, index: int) -> None:
@@ -143,12 +187,13 @@ class Player:
             self._task.cancel()
         if self._writer:
             self._writer.close()
-        Path(socket_path()).unlink(missing_ok=True)
+        if sys.platform != "win32":  # a named pipe goes away with mpv
+            Path(self._endpoint).unlink(missing_ok=True)
 
     async def play_next(self, path: str) -> None:
-        # insert-next: subito dopo il brano in corso
+        # insert-next: right after the current song
         await self.command("loadfile", path, "insert-next")
 
     async def clear(self) -> None:
-        # stop: ferma la riproduzione e svuota la playlist di mpv
+        # stop: stop playback and empty mpv's playlist
         await self.command("stop")
