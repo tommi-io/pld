@@ -3,7 +3,7 @@ name = "pld"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.15"
+requires-python = ">=3.11"
 dependencies = [
     "mutagen>=1.48.1",
     "textual>=8.2.8",
