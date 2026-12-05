@@ -1,7 +1,7 @@
-"""A tiny fake mpv for the IPC test.
+"""A tiny fake mpv for the IPC tests.
 
-It understands just enough of mpv's JSON IPC (observe_property, loadfile, cycle pause,
-add volume, stop...) and listens where --input-ipc-server says: a Unix socket on
+It understands just enough of mpv's JSON IPC (observe_property, get/set_property, loadfile,
+playlist-move, playlist-play-index, cycle pause, add volume, stop...) and listens where --input-ipc-server says: a Unix socket on
 Linux/macOS, a named pipe on Windows.
 """
 
@@ -10,7 +10,11 @@ import json
 import os
 import sys
 
-state = {"playlist": [], "pos": -1, "pause": False, "volume": 100.0, "observed": {}}
+state = {
+    "playlist": [], "pos": -1, "pause": False, "volume": 100.0, "observed": {},
+    "loop-file": "no", "loop-playlist": "no",
+    "log": [],  # every command handled except the queries: tests read it as "fake-log"
+}
 sessions: list["Session"] = []
 
 
@@ -50,16 +54,54 @@ class Session(asyncio.Protocol):
         command = request["command"]
         name = command[0]
         reply = {"error": "success", "data": None, "request_id": request.get("request_id")}
+        if name not in ("get_property", "observe_property"):
+            state["log"].append(command)
 
         if name == "observe_property":
             state["observed"][command[2]] = command[1]
+        elif name == "get_property":
+            prop = command[1]
+            if prop == "playlist":
+                reply["data"] = [{"filename": f} for f in state["playlist"]]
+            elif prop == "fake-log":
+                reply["data"] = state["log"]
+            elif prop in state:
+                reply["data"] = state[prop]
+            else:
+                reply["error"] = "property unavailable"
+        elif name == "set_property":
+            prop, value = command[1], command[2]
+            state[prop] = value
+            self.send(reply)
+            if prop in ("pause", "volume"):
+                self.emit(prop, value)
+            return
         elif name == "loadfile":
-            state["playlist"].append(command[1])
             flag = command[2] if len(command) > 2 else "replace"
-            if flag == "append-play" and state["pos"] == -1:
+            if flag == "replace":
+                state["playlist"].clear()
+            state["playlist"].append(command[1])
+            if flag == "replace" or (flag == "append-play" and state["pos"] == -1):
                 self.send(reply)
                 self.start_playing(len(state["playlist"]) - 1)
                 return
+        elif name == "playlist-move":
+            src, dst = command[1], command[2]
+            order = list(range(len(state["playlist"])))
+            moved = order.pop(src)
+            order.insert(dst if dst < src else dst - 1, moved)  # mpv: it takes dst's place
+            state["playlist"] = [state["playlist"][i] for i in order]
+            if state["pos"] != -1:
+                new_pos = order.index(state["pos"])
+                if new_pos != state["pos"]:
+                    state["pos"] = new_pos
+                    self.send(reply)
+                    self.emit("playlist-pos", new_pos)
+                    return
+        elif name == "playlist-play-index":
+            self.send(reply)
+            self.start_playing(command[1])
+            return
         elif name == "cycle" and command[1] == "pause":
             state["pause"] = not state["pause"]
             self.send(reply)

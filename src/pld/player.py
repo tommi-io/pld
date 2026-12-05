@@ -35,6 +35,7 @@ class Player:
         self.paused = False
         self.index: int | None = None  # position in mpv's playlist
         self.volume = 100.0
+        self.repeat = "off"  # "off", "all" (the whole queue) or "one" (the current song)
         self._mpv_command = mpv_command  # None: the real mpv; the tests pass a fake one
         self._endpoint = mpv_endpoint()
         self._proc: asyncio.subprocess.Process | None = None
@@ -193,6 +194,39 @@ class Player:
     async def play_next(self, path: str) -> None:
         # insert-next: right after the current song
         await self.command("loadfile", path, "insert-next")
+
+    async def move(self, src: int, dst: int) -> None:
+        # the entry at src takes dst's place (it lands exactly at dst when src > dst)
+        await self.command("playlist-move", src, dst)
+
+    async def set_repeat(self, mode: str) -> None:
+        await self.command("set_property", "loop-playlist", "inf" if mode == "all" else "no")
+        await self.command("set_property", "loop-file", "inf" if mode == "one" else "no")
+        self.repeat = mode
+
+    async def playlist_paths(self) -> list[str]:
+        return [entry["filename"] for entry in await self.command("get_property", "playlist")]
+
+    async def restore(
+        self, paths: list[str], index: int | None, position: float, volume: float
+    ) -> None:
+        """Load a saved queue paused, with paths[index] current at position seconds."""
+        await self.command("set_property", "pause", True)
+        await self.command("set_property", "volume", volume)
+        for path in paths:
+            await self.command("loadfile", path, "append")
+        if index is None:
+            return
+        await self.command("playlist-play-index", index)
+        if position <= 0:
+            return
+        # seek once the file is loaded. Not a per-file start= option: it would stay on the
+        # entry, and with repeat the song would start from there again on every loop.
+        for _ in range(100):
+            if self.index == index and self.duration > 0:
+                await self.command("seek", position, "absolute")
+                return
+            await asyncio.sleep(0.05)
 
     async def clear(self) -> None:
         # stop: stop playback and empty mpv's playlist
