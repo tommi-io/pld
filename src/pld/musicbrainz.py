@@ -71,11 +71,18 @@ def _credit_matches(credits: list[dict], album_artist: str) -> bool:
     return wanted in (normalize(first).strip(), normalize(joined).strip())
 
 
+_BRACKETS = re.compile(r"[\(\[][^\)\]]*[\)\]]")  # "(Remastered 1996)", "[Deluxe]"
+
+
 def _title_key(title: str) -> str:
     """'Dummy (Deluxe Edition)' and 'You’ve' vs "You've": compare only letters and digits,
     without the parts in brackets."""
-    without_editions = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", normalize(title))
-    return "".join(c for c in without_editions if c.isalnum())
+    return "".join(c for c in _BRACKETS.sub(" ", normalize(title)) if c.isalnum())
+
+
+def _bare_title(album: str) -> str:
+    """The title to search for: without edition notes, which lower the search score."""
+    return " ".join(_BRACKETS.sub(" ", album).split()) or album
 
 
 def album_genre(album_artist: str, album: str) -> tuple[str, str]:
@@ -83,7 +90,7 @@ def album_genre(album_artist: str, album: str) -> tuple[str, str]:
     try:
         found = _get(
             "release-group/",
-            {"query": f"releasegroup:{_quote(album)} AND artist:{_quote(album_artist)}", "limit": "5"},
+            {"query": f"releasegroup:{_quote(_bare_title(album))} AND artist:{_quote(album_artist)}", "limit": "5"},
         )
         match = next(
             (

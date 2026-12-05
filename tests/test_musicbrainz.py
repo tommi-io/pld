@@ -181,3 +181,15 @@ def test_malformed_response_is_not_found(monkeypatch):
     found["release-groups"][0]["artist-credit"][0]["artist"] = None
     _fake(monkeypatch, {"release-group/": found, "release-group/rg1": {"genres": []}})
     assert mb.album_genre("Art", "Dummy") == ("", "not found")
+
+
+def test_search_leaves_out_bracketed_editions(monkeypatch):
+    seen = {}
+
+    def get(path, params):
+        seen.update(params)
+        return {"release-groups": []}
+
+    monkeypatch.setattr(mb, "_get", get)
+    mb.album_genre("Dire Straits", "Brothers In Arms (Remastered 1996)")
+    assert 'releasegroup:"Brothers In Arms"' in seen["query"]
