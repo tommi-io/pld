@@ -11,7 +11,6 @@ from mutagen.flac import Picture
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4Cover
 from mutagen.oggopus import OggOpus
-from yt_dlp import YoutubeDL
 
 from .online import TrackInfo
 from .paths import safe_filename
@@ -162,6 +161,9 @@ def download_one(t: TrackInfo, music_dir: Path, covers: dict[str, bytes | None])
             "logger": _Silent(),
             "postprocessors": [postprocessor],
         }
+        # imported here, not at the top: yt-dlp is slow to load and only downloads need it
+        from yt_dlp import YoutubeDL
+
         with YoutubeDL(options) as ydl:
             ydl.download([f"https://music.youtube.com/watch?v={t.video_id}"])
 

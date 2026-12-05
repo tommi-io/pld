@@ -1,13 +1,18 @@
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from ytmusicapi import YTMusic
+if TYPE_CHECKING:
+    from ytmusicapi import YTMusic
 
-_client: YTMusic | None = None
+_client: "YTMusic | None" = None
 
 
-def _yt() -> YTMusic:
+def _yt() -> "YTMusic":
     global _client
     if _client is None:
+        # imported here, not at the top: ytmusicapi is slow to load and only the online view needs it
+        from ytmusicapi import YTMusic
+
         _client = YTMusic()  # no login: enough for searching
     return _client
 
