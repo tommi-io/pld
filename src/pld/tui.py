@@ -497,8 +497,11 @@ class PldApp(App):
         return True
 
     async def action_quit(self) -> None:
+        self.exit()  # on_unmount stops mpv
+
+    async def on_unmount(self) -> None:
+        # runs however the app ends (quit key, exit(), an error): stop mpv and remove its socket
         await self.player.close()
-        self.exit()
 
     def action_focus_search(self) -> None:
         self.query_one("#search", Input).focus()
