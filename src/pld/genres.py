@@ -1,11 +1,13 @@
 """Genres: the genre tag in the files, and the preview → apply → undo workflow of 'pld genres'."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 import mutagen
+from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.mp3 import EasyMP3
 
 from .db import connect
@@ -26,21 +28,40 @@ def read_genre(path: Path) -> str:
     return values[0] if values else ""
 
 
+def read_genre_strict(path: Path) -> str:
+    """Like read_genre, but an unreadable or missing file raises instead of reading as ""."""
+    audio = mutagen.File(path, easy=True)
+    if audio is None:
+        raise ValueError(f"not an audio file: {path}")
+    values = (audio.tags or {}).get("genre")
+    return values[0] if values else ""
+
+
+def _id3_major(path: Path) -> int:
+    """4 for a file already tagged ID3v2.4, else 3 (what pld's downloads use)."""
+    try:
+        return 4 if ID3(path).version >= (2, 4, 0) else 3
+    except ID3NoHeaderError:
+        return 3
+
+
 def write_genre(path: Path, genre: str) -> None:
     """Set the genre; "" removes it. Only the genre tag changes."""
     audio = mutagen.File(path, easy=True)
     if audio is None:
         raise ValueError(f"not an audio file: {path}")
+    if not genre and (audio.tags is None or "genre" not in audio.tags):
+        return  # nothing to remove: leave the file exactly as it is
     if audio.tags is None:
-        if not genre:
-            return
         audio.add_tags()
     if genre:
         audio["genre"] = [genre]
-    elif "genre" in audio:
+    else:
         del audio["genre"]
     if isinstance(audio, EasyMP3):
-        audio.save(v2_version=3)
+        # keep the file's own ID3 version: saving a v2.4 file as v2.3 would drop
+        # v2.4-only tags (sort order, original date...) and merge multi-value fields
+        audio.save(v2_version=_id3_major(path))
     else:
         audio.save()
 
@@ -117,68 +138,110 @@ def write_preview(rows: list[Row], path: Path | None = None) -> Path:
 
 
 def read_preview(path: Path | None = None) -> list[Row]:
+    """The preview's rows. ValueError for a line without its tabs (e.g. turned into spaces)."""
     rows = []
-    for line in (path or preview_path()).read_text(encoding="utf-8").splitlines():
+    lines = (path or preview_path()).read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, 1):
         if not line.strip() or line.startswith("#"):
             continue
         fields = [field.strip() for field in line.split("\t")]
+        if len(fields) < 3:
+            raise ValueError(
+                f"line {number} of {path or preview_path()} does not have its columns separated by TABs"
+                " (did the editor turn them into spaces?)"
+            )
         fields += [""] * (4 - len(fields))
         rows.append(Row(*fields[:4]))
     return rows
 
 
+def unmatched(rows: list[Row]) -> list[Row]:
+    """Rows with a genre whose album is not in the library (e.g. a name edited in the preview)."""
+    albums = _albums(only_missing=False)
+    return [row for row in rows if row.genre and (row.album_artist, row.album) not in albums]
+
+
+# The undo log: {path: genre written by 'apply'}. Only files that had no genre are written,
+# so undoing means removing the genre, if it is still the one 'apply' wrote.
 def _load_log() -> dict[str, str]:
     try:
-        return json.loads(undo_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        text = undo_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
+    try:
+        log = json.loads(text)
+        if not isinstance(log, dict) or not all(isinstance(v, str) for v in log.values()):
+            raise ValueError
+        return log
+    except ValueError:
+        raise ValueError(f"the undo log is damaged: {undo_path()} (it was left as it is)") from None
 
 
 def _save_log(log: dict[str, str]) -> None:
+    """Atomic: a crash leaves either the old log or the new one, never half of it."""
     undo_path().parent.mkdir(parents=True, exist_ok=True)
-    undo_path().write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp = undo_path().with_suffix(".tmp")
+    tmp.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, undo_path())
 
 
 def apply(rows: list[Row], music_dir: Path) -> tuple[int, int]:
     """Write each row's genre into the album's files that have none. Returns (written, skipped)."""
+    log = _load_log()  # first: a damaged log stops everything before any file is touched
     albums = _albums(only_missing=False)
-    log = _load_log()
     written = skipped = 0
     for row in rows:
         if not row.genre:
             continue
         todo = []
         for path in albums.get((row.album_artist, row.album), []):
-            p = Path(path)
-            if not p.is_file():
+            if not Path(path).is_file():
                 skipped += 1
-            elif not read_genre(p):  # never overwrite a genre that is already there
-                todo.append(p)
-                log.setdefault(path, "")  # the first value is the original one
+            elif not read_genre(Path(path)):  # never overwrite a genre that is already there
+                todo.append(path)
         if not todo:
             continue
+        log.update({path: row.genre for path in todo})
         _save_log(log)  # before writing: an interrupted run can still be undone
-        for p in todo:
+        failed = []
+        for path in todo:
             try:
-                write_genre(p, row.genre)
+                write_genre(Path(path), row.genre)
                 written += 1
             except Exception:
-                skipped += 1
+                failed.append(path)
+        if failed:  # not written: nothing to undo there
+            skipped += len(failed)
+            for path in failed:
+                del log[path]
+            _save_log(log)
     scan(music_dir)
     return written, skipped
 
 
 def undo(music_dir: Path) -> tuple[int, int]:
-    """Put back the genres the files had before 'apply'. Returns (restored, skipped)."""
+    """Remove the genres 'apply' wrote. Returns (restored, skipped).
+
+    A genre changed since 'apply' is left alone. A file that cannot be reached now (missing,
+    locked) stays in the log, so a later undo can still restore it.
+    """
     if not undo_path().exists():
         return 0, 0
     restored = skipped = 0
-    for path, previous in _load_log().items():
+    left: dict[str, str] = {}
+    for path, written in _load_log().items():
         try:
-            write_genre(Path(path), previous)
-            restored += 1
+            if read_genre_strict(Path(path)) == written:
+                write_genre(Path(path), "")
+                restored += 1
+            else:
+                skipped += 1  # changed by hand since 'apply': not ours to touch
         except Exception:
             skipped += 1
-    undo_path().unlink()
+            left[path] = written
+    if left:
+        _save_log(left)
+    else:
+        undo_path().unlink()
     scan(music_dir)
     return restored, skipped

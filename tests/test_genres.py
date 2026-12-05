@@ -167,3 +167,129 @@ def test_apply_skips_missing_file(music):
 
 def test_undo_without_log(music):
     assert genres.undo(music) == (0, 0)
+
+
+# --- review fixes ---
+from mutagen.id3 import ID3, TIT2, TMOO, TPE1, TSOP
+
+
+def _v24(path):
+    make_mp3(path)
+    tags = ID3()
+    tags.add(TIT2(encoding=3, text=["Song"]))
+    tags.add(TPE1(encoding=3, text=["A", "B"]))
+    tags.add(TSOP(encoding=3, text=["A, The"]))
+    tags.add(TMOO(encoding=3, text=["Calm"]))
+    tags.save(path, v2_version=4)
+    return path
+
+
+def test_write_genre_keeps_v24_tags(tmp_path):
+    p = _v24(tmp_path / "a.mp3")
+    write_genre(p, "Rock")
+    write_genre(p, "")
+    tags = ID3(p)
+    assert tags.version[:2] == (2, 4)
+    assert tags["TPE1"].text == ["A", "B"]
+    assert tags["TSOP"].text == ["A, The"]
+    assert tags["TMOO"].text == ["Calm"]
+
+
+def test_removing_absent_genre_does_not_save(tmp_path):
+    p = _v24(tmp_path / "a.mp3")
+    before = p.read_bytes()
+    write_genre(p, "")
+    assert p.read_bytes() == before
+
+
+def test_undo_leaves_genres_changed_by_hand(music):
+    x = _song(music, "Art", "A", "one")
+    y = _song(music, "Art", "A", "two")
+    scan(music)
+    genres.apply([genres.Row("Funk", "Art", "A", "album")], music)
+    write_genre(y, "Krautrock")
+    assert genres.undo(music) == (1, 1)
+    assert read_genre(x) == ""
+    assert read_genre(y) == "Krautrock"
+
+
+def test_undo_keeps_log_for_missing_files(music):
+    x = _song(music, "Art", "A", "one")
+    y = _song(music, "Art", "A", "two")
+    scan(music)
+    genres.apply([genres.Row("Funk", "Art", "A", "album")], music)
+    data = y.read_bytes()
+    y.unlink()
+    assert genres.undo(music) == (1, 1)
+    y.write_bytes(data)  # back again (e.g. the sync put it back)
+    assert genres.undo(music) == (1, 0)
+    assert read_genre(y) == ""
+    assert not genres.undo_path().exists()
+
+
+def test_damaged_undo_log_is_not_treated_as_empty(music):
+    _song(music, "Art", "A", "one")
+    scan(music)
+    genres.undo_path().parent.mkdir(parents=True, exist_ok=True)
+    genres.undo_path().write_text('{"broken', encoding="utf-8")
+    with pytest.raises(ValueError, match="damaged"):
+        genres.undo(music)
+    with pytest.raises(ValueError, match="damaged"):
+        genres.apply([genres.Row("Funk", "Art", "A", "album")], music)
+    assert genres.undo_path().read_text(encoding="utf-8") == '{"broken'
+
+
+def test_preview_with_spaces_instead_of_tabs_is_refused(tmp_path):
+    path = tmp_path / "p.tsv"
+    path.write_text("# header\nFunk    Art    A    album\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="line 2"):
+        genres.read_preview(path)
+
+
+def test_unmatched_rows_are_reported(music):
+    _song(music, "Art", "A", "one")
+    scan(music)
+    rows = [genres.Row("Funk", "Art", "A", "album"), genres.Row("Jazz", "Art", "Renamed", "album"),
+            genres.Row("", "Art", "Gone", "not found")]
+    assert genres.unmatched(rows) == [genres.Row("Jazz", "Art", "Renamed", "album")]
+
+
+def test_migration_keeps_index_and_rereads_tags(tmp_path):
+    db.db_path().unlink(missing_ok=True)
+    db.db_path().parent.mkdir(parents=True, exist_ok=True)
+    old = sqlite3.connect(db.db_path())
+    old.execute(
+        "CREATE TABLE tracks (path TEXT PRIMARY KEY, mtime REAL NOT NULL, artist TEXT NOT NULL,"
+        " album_artist TEXT NOT NULL, album TEXT NOT NULL, title TEXT NOT NULL,"
+        " track INTEGER NOT NULL DEFAULT 0, hay TEXT NOT NULL)"
+    )
+    old.execute("INSERT INTO tracks VALUES ('x.mp3', 5, 'a', 'a', 'b', 't', 1, 'h')")
+    old.commit()
+    old.close()
+    con = db.connect()
+    assert con.execute("SELECT path, mtime, genre FROM tracks").fetchall() == [("x.mp3", 0, "")]
+    con.close()
+    db.connect().close()  # a second connect finds the column already there
+
+
+def test_cli_apply_refuses_broken_preview(music, capsys):
+    import pld
+
+    x = _song(music, "Art", "A", "one")
+    scan(music)
+    genres.preview_path().write_text("Funk    Art    A    album\n", encoding="utf-8")
+    pld.run_genres("apply", music)
+    assert "TABs" in capsys.readouterr().out
+    assert read_genre(x) == ""
+
+
+def test_cli_apply_reports_unmatched_rows(music, capsys):
+    import pld
+
+    _song(music, "Art", "A", "one")
+    scan(music)
+    genres.write_preview([genres.Row("Funk", "Art", "A", "album"), genres.Row("Jazz", "Art", "Renamed", "album")])
+    pld.run_genres("apply", music)
+    out = capsys.readouterr().out
+    assert "1 files" in out
+    assert "Art — Renamed" in out

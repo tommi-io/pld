@@ -89,14 +89,29 @@ def run_genres(step: str | None, music_dir: Path) -> None:
         if not genres.preview_path().exists():
             print("No preview yet: run 'pld genres' first.")
             return
-        written, skipped = genres.apply(genres.read_preview(), music_dir)
+        try:
+            rows = genres.read_preview()
+            missing = genres.unmatched(rows)
+            written, skipped = genres.apply(rows, music_dir)
+        except ValueError as error:  # preview without TABs, damaged undo log
+            print(f"Nothing was changed: {error}")
+            return
         print(f"Genre written to {written} files, {skipped} skipped. To go back: pld genres undo")
+        if missing:
+            print(f"{len(missing)} lines of the preview match no album in the library (names edited?):")
+            for row in missing:
+                print(f"  {row.album_artist} — {row.album}")
     else:
         if not genres.undo_path().exists():
             print("Nothing to undo.")
             return
-        restored, skipped = genres.undo(music_dir)
-        print(f"Restored {restored} files, {skipped} skipped.")
+        try:
+            restored, skipped = genres.undo(music_dir)
+        except ValueError as error:
+            print(f"Nothing was changed: {error}")
+            return
+        print(f"Genre removed from {restored} files. {skipped} skipped "
+              "(genre changed since 'apply', or file not reachable: run undo again later for those).")
 
 
 def main() -> None:

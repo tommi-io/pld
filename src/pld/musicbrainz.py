@@ -5,6 +5,7 @@ as needed, so this is slow (about 2 requests per album) but safe from any thread
 """
 
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -70,6 +71,13 @@ def _credit_matches(credits: list[dict], album_artist: str) -> bool:
     return wanted in (normalize(first).strip(), normalize(joined).strip())
 
 
+def _title_key(title: str) -> str:
+    """'Dummy (Deluxe Edition)' and 'You’ve' vs "You've": compare only letters and digits,
+    without the parts in brackets."""
+    without_editions = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", normalize(title))
+    return "".join(c for c in without_editions if c.isalnum())
+
+
 def album_genre(album_artist: str, album: str) -> tuple[str, str]:
     """(genre, source): source is "album", "artist" or "not found" (genre "" then)."""
     try:
@@ -81,7 +89,9 @@ def album_genre(album_artist: str, album: str) -> tuple[str, str]:
             (
                 rg
                 for rg in found.get("release-groups", [])
-                if rg.get("score", 0) >= MIN_SCORE and _credit_matches(rg.get("artist-credit", []), album_artist)
+                if rg.get("score", 0) >= MIN_SCORE
+                and _credit_matches(rg.get("artist-credit", []), album_artist)
+                and _title_key(rg.get("title", "")) == _title_key(album)
             ),
             None,
         )
@@ -94,6 +104,6 @@ def album_genre(album_artist: str, album: str) -> tuple[str, str]:
         genre = pick_genre(_get(f"artist/{artist_id}", {"inc": "genres"}).get("genres", []))
         if genre:
             return genre, "artist"
-    except LookupError:
-        pass
+    except (LookupError, TypeError, AttributeError, ValueError):
+        pass  # no answer, or an answer shaped differently than expected: no genre
     return "", "not found"
