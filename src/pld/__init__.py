@@ -69,12 +69,45 @@ async def play_cli(tracks: list[Track]) -> None:
     finally:
         await player.close()
 
+def run_genres(step: str | None, music_dir: Path) -> None:
+    from collections import Counter
+
+    from . import genres
+
+    if step is None:
+        def progress(i: int, total: int, row: "genres.Row") -> None:
+            print(f"[{i}/{total}] {row.album_artist} — {row.album}: {row.genre or '-'} ({row.source})", flush=True)
+
+        print("Looking up genres on MusicBrainz (about 2 s per album)...")
+        rows = genres.build_preview(music_dir, progress=progress)
+        path = genres.write_preview(rows)
+        counts = Counter(row.source for row in rows)
+        print(f"\n{len(rows)} albums: {counts['album']} by album, {counts['artist']} by artist, "
+              f"{counts['not found']} not found.")
+        print(f"Preview: {path}\nCheck it (edit any genre you like), then run: pld genres apply")
+    elif step == "apply":
+        if not genres.preview_path().exists():
+            print("No preview yet: run 'pld genres' first.")
+            return
+        written, skipped = genres.apply(genres.read_preview(), music_dir)
+        print(f"Genre written to {written} files, {skipped} skipped. To go back: pld genres undo")
+    else:
+        if not genres.undo_path().exists():
+            print("Nothing to undo.")
+            return
+        restored, skipped = genres.undo(music_dir)
+        print(f"Restored {restored} files, {skipped} skipped.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="pld")
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("config", help="choose the music folder")
     sub.add_parser("scan", help="index the library")
     sub.add_parser("settings", help="show where the configuration file is")
+    sub.add_parser("genres", help="add a genre to the songs that have none (from MusicBrainz)").add_argument(
+        "step", nargs="?", choices=["apply", "undo"], help="apply the reviewed preview, or undo it"
+    )
     for name, help_text in (("search", "search the library"), ("play", "play the results of a search")):
         sub.add_parser(name, help=help_text).add_argument("query", nargs="*")
     args = parser.parse_args()
@@ -105,6 +138,11 @@ def main() -> None:
             print("No results.")
             return
         asyncio.run(play_cli(tracks))
+    elif args.cmd == "genres":
+        if "music_dir" not in cfg:
+            print("No music folder set: run 'pld config' first.")
+            return
+        run_genres(args.step, Path(cfg["music_dir"]))
     elif args.cmd == "settings":
         from .settings import load_settings, settings_path
 

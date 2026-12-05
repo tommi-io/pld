@@ -81,6 +81,19 @@ Press `?` inside the app for the list of shortcuts.
 
 Other commands: `pld search <words>`, `pld play <words>`, `pld settings` (prints where the config file is).
 
+### Genres
+
+`pld genres` looks up a genre on [MusicBrainz](https://musicbrainz.org) for every album
+that has songs without one (the album's most voted genre, or else the artist's), and
+writes a preview file you can edit: nothing is changed yet. Then:
+
+```bash
+pld genres apply   # write the genres into the files (songs that have a genre are left alone)
+pld genres undo    # put the files back as they were before 'apply'
+```
+
+Downloaded songs get their album's genre automatically.
+
 ## Configuration
 
 `~/.config/pld/config.toml` (Windows: `%APPDATA%\pld\config.toml`) is created on first run, with a comment on every line. Delete a line to get its default back; changes apply on the next start. Mistakes never stop the app: the offending line is ignored and a warning appears on startup.
