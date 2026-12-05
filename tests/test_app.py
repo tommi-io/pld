@@ -124,3 +124,39 @@ def test_quit_saves_session(tracks):
     run_app(scenario)
     saved = session.load()
     assert saved is not None and saved.tracks == tracks[:2] and saved.index == 0
+
+
+def test_double_shuffle_on_long_queue_stays_aligned(tmp_path):
+    many = []
+    for i in range(300):
+        path = tmp_path / f"long{i}.mp3"
+        path.write_bytes(b"")
+        many.append(Track(str(path), "A", "Al", i, f"Long {i}"))
+
+    async def scenario(app, pilot):
+        await app.enqueue(many, notify=False)
+        await until(lambda: app.player.index == 0, "first song playing")
+        # two presses queued back to back, as a quick double tap does
+        app.call_later(app.run_action, "shuffle")
+        await asyncio.sleep(0.03)  # the first shuffle is half-way through its moves
+        app.call_later(app.run_action, "shuffle")
+        await pilot.pause(0.5)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert [t.path for t in app.queue] == await app.player.playlist_paths()
+
+    run_app(scenario)
+
+
+def test_failed_restore_leaves_queue_empty(tracks, tmp_path):
+    broken = tmp_path / "x.broken"
+    broken.write_bytes(b"")
+    bad = Track(str(broken), "A", "Al", 9, "Broken")
+    session.save(Session([tracks[0], bad, tracks[1]], 0, 0.0, "off", 100.0))
+
+    async def scenario(app, pilot):
+        await pilot.pause(0.3)
+        assert app.queue == []
+        assert await app.player.playlist_paths() == []
+
+    run_app(scenario)

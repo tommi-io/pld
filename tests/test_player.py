@@ -4,6 +4,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+
 from pld.player import Player
 
 FAKE_MPV = str(Path(__file__).with_name("fake_mpv.py"))
@@ -85,5 +87,14 @@ def test_restore_without_current():
         assert await player.playlist_paths() == [A, B]
         await asyncio.sleep(0.2)
         assert player.index is None
+
+    run(scenario)
+
+
+def test_nan_is_refused_not_sent():
+    async def scenario(player):
+        with pytest.raises(RuntimeError):
+            await asyncio.wait_for(player.command("set_property", "volume", float("nan")), 2)
+        await player.set_repeat("all")  # the link still works afterwards
 
     run(scenario)

@@ -76,6 +76,8 @@ class Session(asyncio.Protocol):
             if prop in ("pause", "volume"):
                 self.emit(prop, value)
             return
+        elif name == "loadfile" and command[1].endswith(".broken"):
+            reply["error"] = "loading failed"  # lets the tests make a restore fail half-way
         elif name == "loadfile":
             flag = command[2] if len(command) > 2 else "replace"
             if flag == "replace":

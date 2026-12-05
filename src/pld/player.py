@@ -130,12 +130,16 @@ class Player:
             raise RuntimeError("mpv has exited")
         request_id = self._next_id
         self._next_id += 1
+        try:
+            # strict JSON: mpv cannot parse NaN / Infinity and would never answer
+            line = json.dumps({"command": list(args), "request_id": request_id}, allow_nan=False)
+        except ValueError:
+            raise RuntimeError(f"mpv: invalid value in {args[0]}") from None
         fut = asyncio.get_running_loop().create_future()
         self._pending[request_id] = fut
 
-        payload = {"command": list(args), "request_id": request_id}
         try:
-            self._writer.write(json.dumps(payload).encode() + b"\n")
+            self._writer.write(line.encode() + b"\n")
             await self._writer.drain()
         except OSError:  # broken socket / pipe: callers only expect RuntimeError
             self._pending.pop(request_id, None)

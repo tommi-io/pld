@@ -37,6 +37,11 @@ def test_missing_file():
         '{"tracks": [["/a", "A", "Al", "x", "T"]], "index": null, "position": 0, "repeat": "off", "volume": 100}',
         '{"tracks": [], "index": null, "position": "0", "repeat": "off", "volume": 100}',
         '{"tracks": [], "index": true, "position": 0, "repeat": "off", "volume": 100}',
+        '{"tracks": [], "index": null, "position": 0, "repeat": "off", "volume": NaN}',
+        '{"tracks": [], "index": null, "position": Infinity, "repeat": "off", "volume": 100}',
+        '{"tracks": [], "index": null, "position": -3, "repeat": "off", "volume": 100}',
+        '{"tracks": [], "index": null, "position": 0, "repeat": "off", "volume": -5}',
+        '{"tracks": [], "index": null, "position": 0, "repeat": "off", "volume": 131}',
     ],
 )
 def test_bad_file(text):

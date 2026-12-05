@@ -5,6 +5,7 @@ A missing, broken or hand-edited file is simply ignored.
 """
 
 import json
+import math
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from .library import Track
 from .paths import config_dir
 
 REPEAT_MODES = ("off", "all", "one")
+MAX_VOLUME = 130  # mpv's default volume-max
 
 
 @dataclass
@@ -47,8 +49,14 @@ def save(s: Session) -> None:
         pass  # not being able to save the queue must not break the player
 
 
-def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _number(value, low: float, high: float) -> bool:
+    """A real number (not NaN, not infinite, not a bool) between low and high."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and low <= value <= high
+    )
 
 
 def _track(row) -> Track | None:
@@ -78,7 +86,11 @@ def load() -> Session | None:
     ):
         return None
     position, volume, repeat = data.get("position"), data.get("volume"), data.get("repeat")
-    if not (_number(position) and _number(volume) and repeat in REPEAT_MODES):
+    if not (
+        _number(position, 0, math.inf)
+        and _number(volume, 0, MAX_VOLUME)
+        and repeat in REPEAT_MODES
+    ):
         return None
     return Session(tracks, index, float(position), repeat, float(volume))
 

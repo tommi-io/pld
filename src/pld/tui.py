@@ -258,7 +258,6 @@ class PldApp(App):
         if saved is None:
             return
         saved = session.prune(saved)
-        self.queue = list(saved.tracks)
         if saved.index is not None:
             # the restored song is paused, not starting: no desktop notification for it
             self._notified = (saved.index, saved.tracks[saved.index].path)
@@ -268,7 +267,11 @@ class PldApp(App):
             )
             await self.player.set_repeat(saved.repeat)
         except RuntimeError as e:
+            # half a queue in mpv and none (or all) in our copy would not match: start empty
             self.notify(escape(f"Could not restore the last queue: {e}"), severity="warning")
+            await self.run_player(self.player.clear())
+            return
+        self.queue = list(saved.tracks)
 
     def save_session(self) -> None:
         if not (S.playback.resume and self._session_ready):
@@ -733,9 +736,10 @@ class PldApp(App):
         self.render_queue()
         self.notify("Queue cleared")
 
-    def action_shuffle(self) -> None:
-        # exclusive: a second press waits for the first shuffle instead of interleaving with it
-        self.run_worker(self.shuffle_queue(), group="shuffle", exclusive=True)
+    async def action_shuffle(self) -> None:
+        # awaited, not a worker: the app handles one key at a time, so nothing else (a second
+        # shuffle, "play next", remove...) can change the queue between two moves
+        await self.shuffle_queue()
 
     async def shuffle_queue(self) -> None:
         index = self.player.index if self.player.path is not None else None
