@@ -234,7 +234,12 @@ class PldApp(App):
         self.render_queue()
         self.apply_view()
 
-        await self.player.start()
+        try:
+            await self.player.start()
+        except RuntimeError as e:  # mpv missing or not starting: say so instead of a traceback
+            await self.player.close()  # stops an mpv that started but never answered
+            self.exit(return_code=1, message=str(e))
+            return
         self.set_interval(0.1, self.refresh_now_playing)
 
     # --- views ---

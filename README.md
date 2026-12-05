@@ -32,14 +32,39 @@ scoop install mpv      # or any mpv build that puts mpv.exe on your PATH
 
 Check with `mpv --version` and `ffmpeg -version`, then continue with the install steps below.
 
+#### Smart App Control
+
+Windows 11's Smart App Control only runs programs that are signed or that Microsoft already
+knows, and it has no per-app exceptions. Some of what pld uses is unsigned: the `pld.exe`
+launcher that `uv tool install` builds on your machine, the Python that uv downloads, and
+most mpv and ffmpeg builds. To keep Smart App Control on:
+
+- install Python from [python.org](https://www.python.org/downloads/) or the Microsoft Store
+  (both are signed), and tell uv to use it: `setx UV_PYTHON_PREFERENCE only-system`
+  (open a new terminal afterwards);
+- start pld with `uv run python -m pld` from the project folder instead of `pld`.
+
+If something is still blocked, this PowerShell command lists which files it stopped:
+
+```powershell
+Get-WinEvent -LogName "Microsoft-Windows-CodeIntegrity/Operational" |
+  Where-Object Id -in 3033,3034,3077 |
+  Select-Object -First 20 TimeCreated, Message | Format-List
+```
+
+Think twice before turning Smart App Control off: on many Windows 11 versions it can only be
+turned back on by resetting Windows.
+
 ## Install
 
 ```bash
-git clone https://github.com/<your-user>/pld.git
+git clone https://github.com/tommi-io/pld.git
 cd pld
 uv tool install .      # puts `pld` on your PATH
 # or, without installing:
 uv run pld
+# or, without the pld launcher (see Smart App Control above):
+uv run python -m pld
 ```
 
 ## First run

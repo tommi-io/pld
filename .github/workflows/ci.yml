@@ -31,5 +31,8 @@ jobs:
       - name: Import every module (catches platform-specific import errors)
         run: uv run python -c "import pld.tui, pld.player, pld.downloader, pld.notify, pld.playlists, pld.settings"
 
+      - name: python -m pld entry point
+        run: uv run python -m pld --help
+
       - name: mpv IPC link (Unix socket on Linux, named pipe on Windows)
         run: uv run python tests/ipc_smoke.py

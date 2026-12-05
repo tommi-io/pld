@@ -1,7 +1,7 @@
 [project]
 name = "pld"
 version = "0.1.0"
-description = "Add your description here"
+description = "A terminal music player for your local library, with YouTube Music downloads"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
