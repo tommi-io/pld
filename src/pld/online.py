@@ -8,7 +8,7 @@ _client: YTMusic | None = None
 def _yt() -> YTMusic:
     global _client
     if _client is None:
-        _client = YTMusic()  # senza login: basta per cercare
+        _client = YTMusic()  # no login: enough for searching
     return _client
 
 
@@ -17,9 +17,9 @@ class OnlineSong:
     video_id: str
     title: str
     artists: str  # "Gorillaz, De La Soul"
-    main_artist: str  # il primo: "Gorillaz"
+    main_artist: str  # the first one: "Gorillaz"
     album: str
-    album_id: str  # serve per recuperare numero di traccia, anno, ecc.
+    album_id: str  # used to fetch track number, year, etc.
     cover_url: str
     duration: str
 
@@ -34,7 +34,7 @@ class OnlineAlbum:
 
 @dataclass(frozen=True)
 class TrackInfo:
-    """Tutto quello che serve per scaricare e taggare un brano."""
+    """Everything needed to download and tag a song."""
 
     video_id: str
     title: str
@@ -42,7 +42,7 @@ class TrackInfo:
     album: str
     album_artist: str
     year: str
-    number: int  # 0 = sconosciuto
+    number: int  # 0 = unknown
     total: int
     cover_url: str
 
@@ -58,7 +58,7 @@ def _cover(thumbnails: list[dict] | None) -> str:
 
 
 def search(query: str, albums: int = 6, songs: int = 10) -> tuple[list[OnlineAlbum], list[OnlineSong]]:
-    """Cerca su YouTube Music. Bloccante: va chiamata in un thread."""
+    """Search YouTube Music. Blocking: call it in a thread."""
     yt = _yt()
 
     found_albums = [
@@ -94,7 +94,7 @@ def search(query: str, albums: int = 6, songs: int = 10) -> tuple[list[OnlineAlb
 
 
 def album_tracks(browse_id: str) -> list[TrackInfo]:
-    """Metadati di tutte le tracce di un album. Bloccante."""
+    """Metadata of every track of an album. Blocking."""
     data = _yt().get_album(browse_id)
     album_artist = _names(data.get("artists"))
     cover = _cover(data.get("thumbnails"))
@@ -102,7 +102,7 @@ def album_tracks(browse_id: str) -> list[TrackInfo]:
 
     tracks = []
     for i, t in enumerate(raw, 1):
-        if not t.get("videoId"):  # traccia non disponibile
+        if not t.get("videoId"):  # track not available
             continue
         tracks.append(
             TrackInfo(
@@ -121,13 +121,13 @@ def album_tracks(browse_id: str) -> list[TrackInfo]:
 
 
 def song_info(song: OnlineSong) -> list[TrackInfo]:
-    """Un singolo brano: se ha un album, prendo i dati precisi da lì."""
+    """A single song: if it has an album, take the exact data from there."""
     if song.album_id:
         tracks = album_tracks(song.album_id)
         for t in tracks:
             if t.video_id == song.video_id:
                 return [t]
-        for t in tracks:  # a volte l'id cambia: ripiego sul titolo
+        for t in tracks:  # sometimes the id changes: fall back on the title
             if t.title.lower() == song.title.lower():
                 return [t]
     return [

@@ -11,14 +11,49 @@ YouTube Music and downloads it with the right tags into `Artist/Album/Title.ext`
 - **Queue** backed by mpv's playlist: add, *play next*, remove, clear, jump to a track.
 - **Online search** on YouTube Music and **download** with yt-dlp as MP3, M4A or Opus, with title, artist, album artist, track number, year and cover art. Tracks are queued as soon as each one is ready, so an album starts playing after its first song.
 - **Desktop notifications** when a song starts, with the album cover (optional).
+- **Playlists** kept as plain M3U8 files in `<music folder>/Playlists/`: add songs from anywhere with `P`, reorder them, remove them.
 - **Everything configurable** in one file: colors, pane width, views, seek and volume steps, download format and quality, notifications, and every keyboard shortcut.
 
 ## Requirements
 
-- Linux (developed on Fedora, in Alacritty).
+- Linux (developed on Fedora, in Alacritty) or Windows 10/11 (use Windows Terminal). macOS should work apart from notifications, but is untested.
 - Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
-- [mpv](https://mpv.io/) and [ffmpeg](https://ffmpeg.org/). MP3 output needs ffmpeg built with `libmp3lame` (on Fedora, the RPM Fusion build); M4A and Opus don't re-encode, so they don't.
-- Optional: `notify-send` (package `libnotify`) and a running notification daemon, for notifications.
+- [mpv](https://mpv.io/) and [ffmpeg](https://ffmpeg.org/), both on your `PATH`. MP3 output needs ffmpeg built with `libmp3lame` (on Fedora, the RPM Fusion build; the usual Windows builds include it); M4A and Opus don't re-encode, so they don't.
+- Optional, for notifications: `notify-send` (package `libnotify`) and a running notification daemon on Linux; the `winotify` package on Windows (installed automatically).
+
+### Windows setup
+
+```powershell
+winget install astral-sh.uv
+winget install Gyan.FFmpeg
+scoop bucket add extras
+scoop install mpv      # or any mpv build that puts mpv.exe on your PATH
+```
+
+Check with `mpv --version` and `ffmpeg -version`, then continue with the install steps below.
+
+#### Smart App Control
+
+Windows 11's Smart App Control only runs programs that are signed or that Microsoft already
+knows, and it has no per-app exceptions. Some of what pld uses is unsigned: the `pld.exe`
+launcher that `uv tool install` builds on your machine, the Python that uv downloads, and
+most mpv and ffmpeg builds. To keep Smart App Control on:
+
+- install Python from [python.org](https://www.python.org/downloads/) or the Microsoft Store
+  (both are signed), and tell uv to use it: `setx UV_PYTHON_PREFERENCE only-system`
+  (open a new terminal afterwards);
+- start pld with `uv run python -m pld` from the project folder instead of `pld`.
+
+If something is still blocked, this PowerShell command lists which files it stopped:
+
+```powershell
+Get-WinEvent -LogName "Microsoft-Windows-CodeIntegrity/Operational" |
+  Where-Object Id -in 3033,3034,3077 |
+  Select-Object -First 20 TimeCreated, Message | Format-List
+```
+
+Think twice before turning Smart App Control off: on many Windows 11 versions it can only be
+turned back on by resetting Windows.
 
 ## Install
 
@@ -28,6 +63,8 @@ cd pld
 uv tool install .      # puts `pld` on your PATH
 # or, without installing:
 uv run pld
+# or, without the pld launcher (see Smart App Control above):
+uv run python -m pld
 ```
 
 ## First run
@@ -44,14 +81,14 @@ Other commands: `pld search <words>`, `pld play <words>`, `pld settings` (prints
 
 ## Configuration
 
-`~/.config/pld/config.toml` is created on first run, with a comment on every line. Delete a line to get its default back; changes apply on the next start. Mistakes never stop the app: the offending line is ignored and a warning appears on startup.
+`~/.config/pld/config.toml` (Windows: `%APPDATA%\pld\config.toml`) is created on first run, with a comment on every line. Delete a line to get its default back; changes apply on the next start. Mistakes never stop the app: the offending line is ignored and a warning appears on startup.
 
 ```toml
 [layout]
 queue_width = 33            # % of the width
 
 [views]
-enabled = ["album", "artist", "online"]   # order of the tabs; the first is the start view
+enabled = ["album", "artist", "playlists", "online"]   # order of the tabs; the first is the start view
 
 [playback]
 seek_seconds = 10
@@ -83,10 +120,10 @@ Albums are grouped by *album artist* (the `albumartist` tag, or the artist witho
 
 ## Notes
 
-- The index and caches live in `~/.cache/pld/`; your files are never modified.
+- The index and caches live in `~/.cache/pld/` (Windows: `%LOCALAPPDATA%\pld\cache`); your files are never modified.
 - Recent versions of yt-dlp may need a JavaScript runtime (deno or node) for YouTube. If downloads fail with an error about it, install one.
 - For personal use. Downloading from YouTube may go against its terms of service in your country or for your use: that is your responsibility.
 
 ## License
 
-MIT
+MIT licence

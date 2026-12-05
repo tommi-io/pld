@@ -13,12 +13,12 @@ class Track(NamedTuple):
 
 
 class Album(NamedTuple):
-    artist: str  # artista dell'album, non del singolo brano
+    artist: str  # the album's artist, not the single song's
     album: str
 
 
 def _like(word: str) -> str:
-    # % e _ sono jolly in LIKE: li neutralizzo
+    # % and _ are wildcards in LIKE: escape them
     escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 

@@ -8,7 +8,7 @@ from .text import normalize
 
 AUDIO_EXTS = {".mp3", ".flac", ".opus", ".m4a", ".ogg", ".wav"}
 
-# " feat. X", " (ft. X)", " featuring X" ... fino a fine stringa
+# " feat. X", " (ft. X)", " featuring X" ... up to the end of the string
 _FEAT = re.compile(r"\s*[(\[]?\s*\b(?:feat|ft|featuring)\b\.?.*$", re.IGNORECASE)
 
 
@@ -18,7 +18,7 @@ def main_artist(artist: str) -> str:
 
 
 def read_tags(path: Path) -> tuple[str, str, str, str, int]:
-    """Restituisce (artista, artista dell'album, album, titolo, numero traccia)."""
+    """Returns (artist, album artist, album, title, track number)."""
     try:
         audio = mutagen.File(path, easy=True)
     except Exception:
@@ -29,7 +29,7 @@ def read_tags(path: Path) -> tuple[str, str, str, str, int]:
         values = tags.get(key)
         return values[0] if values else default
 
-    # se mancano i tag, ripieghiamo su Artista/Album/Titolo.ext dal percorso
+    # if tags are missing, fall back on Artist/Album/Title.ext from the path
     artist = first("artist", path.parent.parent.name)
     album_artist = first("albumartist", "") or main_artist(artist)
     album = first("album", path.parent.name)
@@ -42,7 +42,7 @@ def read_tags(path: Path) -> tuple[str, str, str, str, int]:
 
 
 def scan(music_dir: Path) -> tuple[int, int, int]:
-    """Aggiorna l'indice. Restituisce (aggiunti, aggiornati, rimossi)."""
+    """Update the index. Returns (added, updated, removed)."""
     con = connect()
     known = dict(con.execute("SELECT path, mtime FROM tracks"))
     seen: set[str] = set()
@@ -55,7 +55,7 @@ def scan(music_dir: Path) -> tuple[int, int, int]:
         seen.add(path)
         mtime = p.stat().st_mtime
         if known.get(path) == mtime:
-            continue  # invariato: non rileggo i tag
+            continue  # unchanged: do not read the tags again
         artist, album_artist, album, title, track = read_tags(p)
         hay = normalize(f"{artist} {album_artist} {album} {title}")
         con.execute(

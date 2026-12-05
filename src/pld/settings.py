@@ -1,13 +1,16 @@
-"""pld settings: ~/.config/pld/config.toml (meant to be edited by hand)."""
+"""pld settings: config.toml in the config folder (meant to be edited by hand).
+
+Linux and macOS: ~/.config/pld/. Windows: %APPDATA%\\pld\\.
+"""
 
 import functools
-import os
 import re
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
 from .keys import KEYS, find_conflicts
+from .paths import config_dir
 
 # name: (default value, description that ends up in the file)
 COLORS = {
@@ -37,11 +40,6 @@ DOWNLOAD_FORMATS = ("mp3", "m4a", "opus")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
-def config_dir() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    return base / "pld"
-
-
 def settings_path() -> Path:
     return config_dir() / "config.toml"
 
@@ -53,7 +51,7 @@ def _is_hex(value) -> bool:
 def _legacy_colors() -> dict[str, str]:
     """Colors from the old theme.toml, so existing customizations are not lost."""
     try:
-        data = tomllib.loads((config_dir() / "theme.toml").read_text())
+        data = tomllib.loads((config_dir() / "theme.toml").read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         return {}
     section = data.get("colors")
@@ -89,7 +87,7 @@ def _template(colors: dict[str, str]) -> str:
         "allow_duplicates = false  # allow the same song twice in one playlist",
         "",
         "[notifications]",
-        "enabled = true  # desktop notification when a song starts (needs notify-send, package libnotify)",
+        "enabled = true  # desktop notification when a song starts (Linux: notify-send from libnotify; Windows: the winotify package)",
         "cover = true    # include the album cover, if found",
         f"timeout_seconds = {DEFAULT_NOTIFY_TIMEOUT}  # how long it stays visible (1 to 60); some desktops ignore it",
         "",
@@ -247,7 +245,7 @@ def load_settings() -> tuple[SimpleNamespace, list[str]]:
 
     if path.exists():
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
         except OSError as e:
             warnings.append(f"config.toml is not readable ({e}): using the defaults")
             text = ""
@@ -255,7 +253,7 @@ def load_settings() -> tuple[SimpleNamespace, list[str]]:
         text = _template({**defaults, **_legacy_colors()})
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
         except OSError:
             pass  # cannot write the file: use these values anyway
 

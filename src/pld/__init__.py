@@ -11,11 +11,11 @@ import argparse
 def ask_music_dir(current: Path | None) -> Path:
     default = current or Path.home() / "Music"
     while True:
-        raw = input(f"Cartella della musica [{default}]: ").strip()
+        raw = input(f"Music folder [{default}]: ").strip()
         path = Path(raw or default).expanduser().resolve()
         if path.is_dir():
             return path
-        print(f"'{path}' non esiste o non è una cartella.")
+        print(f"'{path}' does not exist or is not a folder.")
 
 
 def count_audio(path: Path) -> int:
@@ -35,7 +35,7 @@ async def play_cli(tracks: list[Track]) -> None:
     await player.start()
     try:
         await player.play([t.path for t in tracks])
-        print("p pausa | n avanti | b indietro | f +10s | r -10s | v 0-100 | i info | q esci")
+        print("p pause | n next | b back | f +10s | r -10s | v 0-100 | i info | q quit")
         while True:
             try:
                 cmd = (await asyncio.to_thread(input, "> ")).split()
@@ -60,10 +60,10 @@ async def play_cli(tracks: list[Track]) -> None:
                 elif key == "v" and rest:
                     await player.set_volume(int(rest[0]))
                 elif key == "i":
-                    stato = " (in pausa)" if player.paused else ""
-                    print(f"{fmt_time(player.position)} / {fmt_time(player.duration)}{stato}")
+                    state = " (paused)" if player.paused else ""
+                    print(f"{fmt_time(player.position)} / {fmt_time(player.duration)}{state}")
                 else:
-                    print("comando sconosciuto")
+                    print("unknown command")
             except (RuntimeError, ValueError) as e:
                 print(e)
     finally:
@@ -72,44 +72,43 @@ async def play_cli(tracks: list[Track]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="pld")
     sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("config", help="scegli la cartella della musica")
-    sub.add_parser("scan", help="indicizza la libreria")
-    sub.add_parser("settings", help="mostra dove si trova il file di configurazione")
-    p = sub.add_parser("search", help="cerca nella libreria")
-    p = sub.add_parser("play", help="riproduci i risultati di una ricerca")
-    p.add_argument("query", nargs="*")
+    sub.add_parser("config", help="choose the music folder")
+    sub.add_parser("scan", help="index the library")
+    sub.add_parser("settings", help="show where the configuration file is")
+    for name, help_text in (("search", "search the library"), ("play", "play the results of a search")):
+        sub.add_parser(name, help=help_text).add_argument("query", nargs="*")
     args = parser.parse_args()
 
     cfg = config.load()
     if args.cmd == "config":
         current = Path(cfg["music_dir"]) if "music_dir" in cfg else None
         if current:
-            print(f"Cartella attuale: {current}")
+            print(f"Current folder: {current}")
         path = ask_music_dir(current)
         cfg["music_dir"] = str(path)
         config.save(cfg)
-        print(f"Salvato. Trovati {count_audio(path)} file audio in {path}")
+        print(f"Saved. Found {count_audio(path)} audio files in {path}")
     elif args.cmd == "scan":
         if "music_dir" not in cfg:
-            print("Nessuna cartella impostata: esegui prima 'pld config'.")
+            print("No music folder set: run 'pld config' first.")
             return
         added, updated, removed = scan(Path(cfg["music_dir"]))
-        print(f"Aggiunti {added}, aggiornati {updated}, rimossi {removed}.")
+        print(f"Added {added}, updated {updated}, removed {removed}.")
     elif args.cmd == "search":
         results = search(" ".join(args.query))
         for t in results:
             print(f"{t.artist} — {t.album} — {t.track:02d} {t.title}")
-        print(f"{len(results)} risultati")
+        print(f"{len(results)} results")
     elif args.cmd == "play":
         tracks = search(" ".join(args.query), limit=500)
         if not tracks:
-            print("Nessun risultato.")
+            print("No results.")
             return
         asyncio.run(play_cli(tracks))
     elif args.cmd == "settings":
         from .settings import load_settings, settings_path
 
-        load_settings()  # lo crea se non esiste
+        load_settings()  # creates it if it does not exist
         print(settings_path())
     else:
         from .tui import PldApp
