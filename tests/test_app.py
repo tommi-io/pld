@@ -160,3 +160,17 @@ def test_failed_restore_leaves_queue_empty(tracks, tmp_path):
         assert await app.player.playlist_paths() == []
 
     run_app(scenario)
+
+
+def test_now_playing_refresh_after_bar_is_gone():
+    """During shutdown the timer can fire once the widgets are already removed."""
+    from pld.widgets import NowPlaying
+
+    async def scenario(app, pilot):
+        await app.query_one(NowPlaying).remove()
+        await app.query_one("#queue").remove()
+        app.refresh_now_playing()  # must not raise
+        app._shown_index = -1  # as if the song changed: player_changed redraws the queue
+        app.player_changed()
+
+    run_app(scenario)

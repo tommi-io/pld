@@ -320,7 +320,9 @@ class PldApp(App):
 
     # --- queue and playback ---
     def render_queue(self) -> None:
-        table = self.query_one("#queue", DataTable)
+        table = next(self.query("#queue").results(DataTable), None)
+        if table is None:
+            return  # the app is shutting down: mpv events can still arrive
         row = table.cursor_row
         table.clear()
         for i, t in enumerate(self.queue):
@@ -389,7 +391,9 @@ class PldApp(App):
         index = self.player.index
         playing = self.player.path is not None and index is not None
         track = self.queue[index] if playing and 0 <= index < len(self.queue) else None
-        self.query_one(NowPlaying).show(self.player, track)
+        # query, not query_one: while the app shuts down the timer can fire after the bar is gone
+        for bar in self.query(NowPlaying):
+            bar.show(self.player, track)
 
     async def run_player(self, coro) -> None:
         try:
