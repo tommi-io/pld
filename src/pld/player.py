@@ -156,11 +156,17 @@ class Player:
             await self.command("loadfile", path, "replace" if i == 0 else "append")
         await self.command("set_property", "pause", False)
 
+    async def set_pause(self, paused: bool) -> None:
+        await self.command("set_property", "pause", paused)
+
     async def toggle_pause(self) -> None:
         await self.command("cycle", "pause")
 
     async def seek(self, seconds: float) -> None:
         await self.command("seek", seconds, "relative")
+
+    async def seek_to(self, seconds: float) -> None:
+        await self.command("seek", seconds, "absolute")
 
     async def next(self) -> None:
         await self.command("playlist-next")
@@ -220,6 +226,8 @@ class Player:
         for path in paths:
             await self.command("loadfile", path, "append")
         if index is None:
+            # no song to hold paused: the next one the user starts must play
+            await self.command("set_property", "pause", False)
             return
         await self.command("playlist-play-index", index)
         if position <= 0:

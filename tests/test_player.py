@@ -98,3 +98,23 @@ def test_nan_is_refused_not_sent():
         await player.set_repeat("all")  # the link still works afterwards
 
     run(scenario)
+
+
+def test_seek_to_is_absolute():
+    async def scenario(player):
+        await player.seek_to(12.5)
+        log = await player.command("get_property", "fake-log")
+        assert ["seek", 12.5, "absolute"] in log
+
+    run(scenario)
+
+
+def test_restore_without_current_does_not_leave_pause_on():
+    async def scenario(player):
+        await player.restore([A], None, 0.0, 100.0)
+        await player.play_index(0)
+        await until(lambda: player.index == 0, "song started")
+        await asyncio.sleep(0.1)
+        assert not player.paused
+
+    run(scenario)

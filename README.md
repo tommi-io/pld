@@ -11,6 +11,7 @@ YouTube Music and downloads it with the right tags into `Artist/Album/Title.ext`
 - **Queue** backed by mpv's playlist: add, *play next*, remove, clear, jump to a track, **shuffle** the songs still to come, **repeat** the queue or one song.
 - **Session resume**: reopen pld and the queue is back where you left it, paused at the same point.
 - **Online search** on YouTube Music and **download** with yt-dlp as MP3, M4A or Opus, with title, artist, album artist, track number, year and cover art. Tracks are queued as soon as each one is ready, so an album starts playing after its first song.
+- **Media keys** (Linux): the keyboard's play/pause/next/previous keys, the desktop's media controls (GNOME, KDE...) and `playerctl` drive pld, and show the song with its cover. It uses MPRIS over D-Bus.
 - **Desktop notifications** when a song starts, with the album cover (optional).
 - **Playlists** kept as plain M3U8 files in `<music folder>/Playlists/`: add songs from anywhere with `P`, reorder them, remove them.
 - **Everything configurable** in one file: colors, pane width, views, seek and volume steps, download format and quality, notifications, and every keyboard shortcut.
@@ -95,6 +96,7 @@ enabled = ["album", "artist", "playlists", "online"]   # order of the tabs; the 
 seek_seconds = 10
 volume_step = 5
 resume = true               # reopen with the last queue, song and position (paused)
+media_keys = true           # Linux: media keys and desktop controls (MPRIS)
 
 [download]
 format = "opus"             # "mp3", "m4a" or "opus"

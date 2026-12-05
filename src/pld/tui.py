@@ -17,6 +17,7 @@ from textual.widgets import DataTable, Input, Tree
 from . import config, downloader, online, playlists, session
 from .keys import display_key, types_text
 from .library import Track
+from .mpris import Mpris
 from .notify import Notifier, available as notifications_available
 from .player import Player
 from .playlists import PlaylistEntry, PlaylistRef
@@ -201,6 +202,7 @@ class PldApp(App):
         # False until mpv is up and the last session is back: saving before that would
         # overwrite the saved queue with an empty one (for example when mpv fails to start)
         self._session_ready = False
+        self.mpris = Mpris(self)
         self._shown_index: int | None = None
         self._search_timer: Timer | None = None
 
@@ -251,6 +253,10 @@ class PldApp(App):
             await self.restore_session()
         self._session_ready = True
         self.render_queue()
+        if S.playback.media_keys:
+            problem = await self.mpris.start()
+            if problem:
+                self.notify(escape(problem), severity="warning", timeout=10)
         self.set_interval(0.1, self.refresh_now_playing)
 
     async def restore_session(self) -> None:
@@ -323,6 +329,7 @@ class PldApp(App):
             table.move_cursor(row=min(row, len(self.queue) - 1))
         table.border_title = f"Queue ({len(self.queue)})"
         self.save_session()  # every queue change and every song change ends up here
+        self.mpris.update()
 
     async def enqueue(
         self, tracks: list[Track], play_next: bool = False, notify: bool = True
@@ -351,6 +358,7 @@ class PldApp(App):
             self.render_queue()
         self.refresh_now_playing()
         self.maybe_notify()
+        self.mpris.update()
 
     def maybe_notify(self) -> None:
         """One notification for every song that starts (also with next, previous, Enter on the queue, or when a song ends)."""
@@ -557,6 +565,7 @@ class PldApp(App):
         # runs however the app ends (quit key, exit(), an error): save the queue while mpv
         # still knows the position, then stop mpv and remove its socket
         self.save_session()
+        await self.mpris.close()
         await self.player.close()
 
     def action_focus_search(self) -> None:
@@ -761,6 +770,11 @@ class PldApp(App):
 
     async def action_cycle_repeat(self) -> None:
         mode = REPEAT_MODES[(REPEAT_MODES.index(self.player.repeat) + 1) % len(REPEAT_MODES)]
+        await self.action_set_repeat(mode)
+
+    async def action_set_repeat(self, mode: str) -> None:
+        if mode not in REPEAT_MODES:
+            return
         try:
             await self.player.set_repeat(mode)
         except RuntimeError as e:
@@ -769,6 +783,20 @@ class PldApp(App):
         labels = {"off": "off", "all": "whole queue", "one": "current song"}
         self.notify(f"Repeat: {labels[mode]}")
         self.save_session()
+        self.mpris.update()
+
+    # without a key: used by the media controls (MPRIS)
+    async def action_pause(self) -> None:
+        await self.run_player(self.player.set_pause(True))
+
+    async def action_resume(self) -> None:
+        await self.run_player(self.player.set_pause(False))
+
+    async def action_seek_to(self, seconds: float) -> None:
+        await self.run_player(self.player.seek_to(seconds))
+
+    async def action_set_volume(self, volume: int) -> None:
+        await self.run_player(self.player.set_volume(volume))
 
     async def action_play_pause(self) -> None:
         await self.run_player(self.player.toggle_pause())

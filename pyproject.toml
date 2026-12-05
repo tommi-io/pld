@@ -5,6 +5,7 @@ description = "A terminal music player for your local library, with YouTube Musi
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "dbus-fast>=5.2.0 ; sys_platform == 'linux'",
     "mutagen>=1.48.1",
     "textual>=8.2.8",
     "winotify>=1.1.0 ; sys_platform == 'win32'",

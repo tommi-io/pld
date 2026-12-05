@@ -100,6 +100,12 @@ class Session(asyncio.Protocol):
                     self.send(reply)
                     self.emit("playlist-pos", new_pos)
                     return
+        elif name in ("playlist-next", "playlist-prev"):
+            target = state["pos"] + (1 if name == "playlist-next" else -1)
+            if state["pos"] != -1 and 0 <= target < len(state["playlist"]):
+                self.send(reply)
+                self.start_playing(target)
+                return
         elif name == "playlist-play-index":
             self.send(reply)
             self.start_playing(command[1])

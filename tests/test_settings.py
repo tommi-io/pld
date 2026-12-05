@@ -27,3 +27,8 @@ def test_default_keys_have_no_conflicts():
     warnings = []
     _parse({}, warnings)
     assert not any("more than one action" in w for w in warnings)
+
+
+def test_media_keys_default_and_off():
+    assert _parse({}, []).playback.media_keys is True
+    assert _parse({"playback": {"media_keys": False}}, []).playback.media_keys is False
