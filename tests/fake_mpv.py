@@ -12,7 +12,7 @@ import sys
 
 state = {
     "playlist": [], "pos": -1, "pause": False, "volume": 100.0, "observed": {},
-    "loop-file": "no", "loop-playlist": "no",
+    "loop-file": "no", "loop-playlist": "no", "time-pos": 0.0,
     "log": [],  # every command handled except the queries: tests read it as "fake-log"
 }
 sessions: list["Session"] = []
@@ -45,6 +45,7 @@ class Session(asyncio.Protocol):
 
     def start_playing(self, index: int) -> None:
         state["pos"] = index
+        state["time-pos"] = 0.0
         self.emit("path", state["playlist"][index])
         self.emit("playlist-pos", index)
         self.emit("duration", 180.0)
@@ -100,6 +101,13 @@ class Session(asyncio.Protocol):
                     self.send(reply)
                     self.emit("playlist-pos", new_pos)
                     return
+        elif name == "seek":
+            target = command[1] if command[2] == "absolute" else state["time-pos"] + command[1]
+            state["time-pos"] = max(float(target), 0.0)
+            self.send(reply)
+            self.send({"event": "seek"})
+            self.send({"event": "playback-restart"})
+            return
         elif name in ("playlist-next", "playlist-prev"):
             target = state["pos"] + (1 if name == "playlist-next" else -1)
             if state["pos"] != -1 and 0 <= target < len(state["playlist"]):

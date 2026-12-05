@@ -18,6 +18,7 @@ from .notify import cover_file
 NAME = "org.mpris.MediaPlayer2.pld"
 PATH = "/org/mpris/MediaPlayer2"
 NO_TRACK = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
+CONNECT_TIMEOUT = 3.0  # seconds
 MAX_VOLUME = 1.3  # mpv's default volume-max is 130%
 
 LOOP_TO_REPEAT = {"None": "off", "Playlist": "all", "Track": "one"}
@@ -99,33 +100,52 @@ class Mpris:
         task.add_done_callback(self._art_tasks.discard)
 
     # --- commands from the bus ---
-    def run(self, action: str) -> None:
-        self.app.call_later(self.app.run_action, action)
+    def run(self, action: str, *args) -> None:
+        """Queue one of the app's actions, behind any key being handled.
+
+        The action method is called directly: run_action would apply the app's key filters,
+        and a media key must work while you type a search or a dialog is open.
+        """
+        self.app.call_later(getattr(self.app, f"action_{action}"), *args)
+
+    def run_if_playing(self, action: str) -> None:
+        # with nothing current, mpv's pause would stick and the next song would start paused
+        if self.status() != "Stopped":
+            self.run(action)
 
     # --- lifetime ---
     async def start(self) -> str | None:
         """Publish pld on the session bus. Returns why it could not, or None."""
         if not sys.platform.startswith("linux"):
             return None  # MPRIS is a Linux thing: nothing to say elsewhere
+        if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+            return None  # no desktop session (ssh, a console): nothing to warn about
         try:
             from dbus_fast import NameFlag, RequestNameReply
             from dbus_fast.aio import MessageBus
         except ImportError:
             return "Media keys disabled: the dbus-fast package is missing"
-        try:
-            bus = await MessageBus().connect()
-        except Exception as e:  # no session bus (ssh, a bare tty...), refused, malformed address
-            return f"Media keys disabled: no D-Bus session ({e})"
 
-        root, player = _interfaces(self)
-        bus.export(PATH, root)
-        bus.export(PATH, player)
-        name = NAME
-        reply = await bus.request_name(name, NameFlag.DO_NOT_QUEUE)
-        if reply != RequestNameReply.PRIMARY_OWNER:
-            # another pld has it: the MPRIS spec's way to tell instances apart
-            name = f"{NAME}.instance{os.getpid()}"
-            await bus.request_name(name, NameFlag.DO_NOT_QUEUE)
+        bus = MessageBus()
+
+        async def publish():
+            await bus.connect()
+            root, player = _interfaces(self)
+            bus.export(PATH, root)
+            bus.export(PATH, player)
+            name = NAME
+            if await bus.request_name(name, NameFlag.DO_NOT_QUEUE) != RequestNameReply.PRIMARY_OWNER:
+                # another pld has it: the MPRIS spec's way to tell instances apart
+                name = f"{NAME}.instance{os.getpid()}"
+                await bus.request_name(name, NameFlag.DO_NOT_QUEUE)
+            return player, name
+
+        try:
+            # a bus that accepts but never answers must not hold up the app
+            player, name = await asyncio.wait_for(publish(), CONNECT_TIMEOUT)
+        except Exception as e:  # timeout, refused, name not allowed (sandboxes), dropped...
+            bus.disconnect()
+            return f"Media keys disabled: D-Bus {type(e).__name__} {e}".rstrip()
         self._bus, self._player, self.name = bus, player, name
         self.update()
         return None
@@ -217,34 +237,31 @@ def _interfaces(mpris: Mpris):
 
         @method()
         def PlayPause(self) -> None:
-            mpris.run("play_pause")
+            mpris.run_if_playing("play_pause")
 
         @method()
         def Play(self) -> None:
-            mpris.run("resume")
+            mpris.run_if_playing("resume")
 
         @method()
         def Pause(self) -> None:
-            mpris.run("pause")
+            mpris.run_if_playing("pause")
 
         @method()
         def Stop(self) -> None:
-            mpris.run("pause")  # a Stop key must not throw the queue away
+            mpris.run_if_playing("pause")  # a Stop key must not throw the queue away
 
+        # Seeked is sent when mpv reports the seek done (Player.on_seeked), for every seek
         @method()
         def Seek(self, offset: "x") -> None:
-            seconds = offset / 1_000_000
-            mpris.run(f"seek({seconds!r})")
-            mpris.seeked(max(player.position + seconds, 0.0))
+            mpris.run("seek", offset / 1_000_000)
 
         @method()
         def SetPosition(self, track: "o", position: "x") -> None:
             index, _ = mpris.current()
             if index is None or track != track_id(index) or position < 0:
                 return  # the spec: ignore it if the song has changed meanwhile
-            seconds = position / 1_000_000
-            mpris.run(f"seek_to({seconds!r})")
-            mpris.seeked(seconds)
+            mpris.run("seek_to", position / 1_000_000)
 
         @method()
         def OpenUri(self, uri: "s") -> None:
@@ -265,7 +282,7 @@ def _interfaces(mpris: Mpris):
         @LoopStatus.setter
         def LoopStatus(self, value: "s") -> None:
             if value in LOOP_TO_REPEAT:
-                mpris.run(f"set_repeat({LOOP_TO_REPEAT[value]!r})")
+                mpris.run("set_repeat", LOOP_TO_REPEAT[value])
 
         @dbus_property(access=READ)
         def Rate(self) -> "d":
@@ -290,7 +307,7 @@ def _interfaces(mpris: Mpris):
         @Volume.setter
         def Volume(self, value: "d") -> None:
             value = min(max(value, 0.0), MAX_VOLUME)
-            mpris.run(f"set_volume({round(value * 100)})")
+            mpris.run("set_volume", round(value * 100))
 
         @dbus_property(access=READ)
         def Position(self) -> "x":

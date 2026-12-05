@@ -29,11 +29,14 @@ PLAYER = "org.mpris.MediaPlayer2.Player"
 
 @pytest.fixture(autouse=True)
 def private_bus(monkeypatch):
+    # conftest turns media keys off for every other test: on here, on a bus of our own
+    monkeypatch.setattr(tui.S.playback, "media_keys", True)
     daemon = subprocess.Popen(
         ["dbus-daemon", "--session", "--nofork", "--print-address"],
         stdout=subprocess.PIPE, text=True,
     )
     address = daemon.stdout.readline().strip()
+    daemon.stdout.close()
     monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address)
     yield address
     daemon.terminate()
@@ -212,3 +215,107 @@ def test_media_keys_off(monkeypatch):
         assert not any(n.startswith(NAME) for n in await names(client))
 
     run_app(scenario)
+
+
+def test_commands_work_while_typing_a_search(tracks):
+    async def scenario(app, pilot, client):
+        await until(lambda: app.mpris.name is not None, "MPRIS started")
+        await app.enqueue(tracks, notify=False)
+        await until(lambda: app.player.index == 0, "first song playing")
+        app.set_focus(app.query_one("#search"))
+        await call(client, "PlayPause")
+        await until(lambda: app.player.paused, "paused from the media key")
+        await call(client, "Next")
+        await until(lambda: app.player.index == 1, "next from the media key")
+
+    run_app(scenario)
+
+
+def test_pause_when_stopped_does_nothing(tracks):
+    async def scenario(app, pilot, client):
+        await until(lambda: app.mpris.name is not None, "MPRIS started")
+        await call(client, "Pause")  # the queue is empty: nothing to pause
+        await pilot.pause(0.3)
+        await app.enqueue(tracks, notify=False)
+        await until(lambda: app.player.index == 0, "first song")
+        await pilot.pause(0.2)
+        assert not app.player.paused
+
+    run_app(scenario)
+
+
+def test_seeked_comes_from_mpv(tracks):
+    async def scenario(app, pilot, client):
+        await until(lambda: app.mpris.name is not None, "MPRIS started")
+        seeked = []
+        reply = await client.call(Message(
+            destination="org.freedesktop.DBus", path="/org/freedesktop/DBus",
+            interface="org.freedesktop.DBus", member="AddMatch", signature="s",
+            body=[f"type='signal',interface='{PLAYER}',member='Seeked'"],
+        ))
+        assert reply.message_type == MessageType.METHOD_RETURN
+        client.add_message_handler(
+            lambda m: seeked.append(m.body[0]) if m.member == "Seeked" else None
+        )
+        await app.enqueue(tracks, notify=False)
+        await until(lambda: app.player.index == 0, "first song")
+        await app.run_action(f"seek({tui.SEEK})")  # pld's own key, not a media key
+        await until(lambda: seeked, "Seeked after a key seek")
+        assert seeked == [tui.SEEK * 1_000_000]
+
+    run_app(scenario)
+
+
+def test_name_refused_does_not_crash(monkeypatch):
+    from dbus_fast.errors import DBusError
+
+    async def refuse(self, name, flags=None):
+        raise DBusError("org.freedesktop.DBus.Error.AccessDenied", "not allowed")
+
+    monkeypatch.setattr(MessageBus, "request_name", refuse)
+
+    async def scenario(app, pilot, client):
+        await pilot.pause(0.5)
+        assert app.is_running and app.mpris.name is None
+
+    run_app(scenario)
+
+
+def test_silent_bus_does_not_freeze_startup(monkeypatch, tmp_path):
+    import socket
+
+    path = str(tmp_path / "silent.sock")
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen()  # accepts connections, never answers
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={path}")
+
+    async def main() -> None:
+        app = PldApp(mpv_command=FAKE_MPV)
+        async with app.run_test() as pilot:
+            await until(lambda: app.player.index is None and app.is_running, "app up")
+            app.call_later(app.run_action, "toggle_help")
+            await pilot.pause(0.3)
+            assert app.mpris.name is None
+
+    try:
+        asyncio.run(asyncio.wait_for(main(), timeout=15))
+    finally:
+        server.close()
+
+
+def test_no_session_bus_is_silent(monkeypatch):
+    from pld.mpris import Mpris
+
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS")
+
+    class App:
+        player = None
+        queue = []
+
+    async def main():
+        mpris = Mpris(App())
+        assert await mpris.start() is None
+        assert mpris.name is None
+
+    asyncio.run(main())

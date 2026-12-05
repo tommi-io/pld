@@ -29,6 +29,8 @@ class Player:
         mpv_command: list[str] | None = None,
     ) -> None:
         self.on_change = on_change  # called on every state change
+        self.on_seeked: Callable[[float], None] | None = None  # called with the position after a seek
+        self._seeking = False
         self.path: str | None = None
         self.position = 0.0
         self.duration = 0.0
@@ -99,6 +101,13 @@ class Player:
                         fut.set_result(msg)
                 elif msg.get("event") == "property-change":
                     self._on_property(msg["name"], msg.get("data"))
+                elif msg.get("event") == "seek":
+                    self._seeking = True
+                elif msg.get("event") == "playback-restart" and self._seeking:
+                    # the seek is done (playback-restart also comes when a song starts)
+                    self._seeking = False
+                    if self.on_seeked:
+                        asyncio.get_running_loop().create_task(self._report_seek())
         except (OSError, ValueError):
             pass  # the connection broke (on Windows a closed pipe raises instead of returning b"")
         # the connection closed: release whoever was waiting
@@ -106,6 +115,14 @@ class Player:
             if not fut.done():
                 fut.set_exception(RuntimeError("mpv has exited"))
         self._pending.clear()
+
+    async def _report_seek(self) -> None:
+        try:
+            position = await self.command("get_property", "time-pos")
+        except RuntimeError:
+            return
+        if isinstance(position, (int, float)) and self.on_seeked:
+            self.on_seeked(float(position))
 
     def _on_property(self, name: str, value) -> None:
         if name == "time-pos":

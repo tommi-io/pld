@@ -203,6 +203,7 @@ class PldApp(App):
         # overwrite the saved queue with an empty one (for example when mpv fails to start)
         self._session_ready = False
         self.mpris = Mpris(self)
+        self.player.on_seeked = self.mpris.seeked
         self._shown_index: int | None = None
         self._search_timer: Timer | None = None
 
