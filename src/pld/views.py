@@ -181,23 +181,59 @@ class PlaylistsView(LibraryTree):
 
 
 class SongsView(DataTable):
+    """Every matching song. Building table rows is the slow part (the query is fast), so the
+    rows are added a page at a time: the first page on load, the next ones while you scroll."""
+
     NAME = "all"
     LABEL = "Songs"
     LOCAL = True
+    PAGE = 300  # rows added at a time
+    MARGIN = 50  # add the next page when the cursor or the scroll gets this close to the end
 
     def __init__(self, **kwargs) -> None:
         super().__init__(cursor_type="row", **kwargs)
-        self.tracks: list[Track] = []
+        self.tracks: list[Track] = []  # all the matches; rows exist for the first row_count
         self.total = 0
+        self._loaded_query: str | None = None  # None: (re)load on the next load()
 
     def load(self, query: str) -> None:
+        if query == self._loaded_query:
+            return  # same search (for example a tab switch): the rows are already right
         if not self.columns:
             self.add_columns("Title", "Album", "Artist")
         self.clear()  # clears the rows, keeps the columns
         self.tracks = search(query, limit=None)
-        self.add_rows((Text(t.title), Text(t.album), Text(t.artist)) for t in self.tracks)
         self.total = len(self.tracks)
-        self.border_title = f"Songs ({self.total})"
+        self._loaded_query = query
+        self.load_more()
+
+    def forget(self) -> None:
+        """The library changed: reload on the next load(), even for the same search."""
+        self._loaded_query = None
+
+    def load_more(self, everything: bool = False) -> None:
+        start = self.row_count
+        end = self.total if everything else min(start + self.PAGE, self.total)
+        if end > start:
+            self.add_rows(
+                (Text(t.title), Text(t.album), Text(t.artist)) for t in self.tracks[start:end]
+            )
+        shown = self.row_count
+        self.border_title = (
+            f"Songs ({self.total})" if shown == self.total else f"Songs ({shown} of {self.total})"
+        )
+
+    def _near_the_end(self, row: int) -> None:
+        if self.row_count < self.total and row >= self.row_count - self.MARGIN:
+            self.load_more()
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        self._near_the_end(event.cursor_row)  # cursor keys, Page Down...
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        if new_value >= self.max_scroll_y - self.MARGIN:  # mouse wheel, scrollbar
+            self.call_later(self._near_the_end, self.row_count)
 
     def selected_tracks(self) -> list[Track]:
         if not self.tracks:

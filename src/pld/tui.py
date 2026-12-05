@@ -259,6 +259,12 @@ class PldApp(App):
             view.load(self.query_text)
             self.local_count = view.total
 
+    def library_changed(self) -> None:
+        """After a scan: views that skip reloading the same search must reload next time."""
+        for view in self.library_views.values():
+            if hasattr(view, "forget"):
+                view.forget()
+
     # --- queue and playback ---
     def render_queue(self) -> None:
         table = self.query_one("#queue", DataTable)
@@ -398,6 +404,7 @@ class PldApp(App):
                 if done:
                     self.call_from_thread(self.set_status, "⇣ updating library…")
                     scan(self.music_dir)
+                    self.call_from_thread(self.library_changed)
             except Exception as e:
                 self.call_from_thread(self.set_status, "")
                 self.call_from_thread(
@@ -536,6 +543,8 @@ class PldApp(App):
     def action_jump(self, where: str) -> None:
         widget = self.focused
         if isinstance(widget, DataTable) and widget.row_count:
+            if where == "bottom" and hasattr(widget, "load_more"):
+                widget.load_more(everything=True)  # the true end, not just the rows added so far
             widget.move_cursor(row=0 if where == "top" else widget.row_count - 1)
         elif isinstance(widget, Tree):
             widget.cursor_line = 0 if where == "top" else widget.last_line
