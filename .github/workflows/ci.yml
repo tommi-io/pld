@@ -36,3 +36,6 @@ jobs:
 
       - name: mpv IPC link (Unix socket on Linux, named pipe on Windows)
         run: uv run python tests/ipc_smoke.py
+
+      - name: Unit and app tests
+        run: uv run pytest -q
