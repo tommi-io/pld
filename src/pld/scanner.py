@@ -17,8 +17,8 @@ def main_artist(artist: str) -> str:
     return _FEAT.sub("", artist).strip() or artist
 
 
-def read_tags(path: Path) -> tuple[str, str, str, str, int]:
-    """Returns (artist, album artist, album, title, track number)."""
+def read_tags(path: Path) -> tuple[str, str, str, str, int, str]:
+    """Returns (artist, album artist, album, title, track number, genre)."""
     try:
         audio = mutagen.File(path, easy=True)
     except Exception:
@@ -38,7 +38,7 @@ def read_tags(path: Path) -> tuple[str, str, str, str, int]:
         track = int(first("tracknumber", "0").split("/")[0])
     except ValueError:
         track = 0
-    return artist, album_artist, album, title, track
+    return artist, album_artist, album, title, track, first("genre", "")
 
 
 def scan(music_dir: Path) -> tuple[int, int, int]:
@@ -56,11 +56,11 @@ def scan(music_dir: Path) -> tuple[int, int, int]:
         mtime = p.stat().st_mtime
         if known.get(path) == mtime:
             continue  # unchanged: do not read the tags again
-        artist, album_artist, album, title, track = read_tags(p)
+        artist, album_artist, album, title, track, genre = read_tags(p)
         hay = normalize(f"{artist} {album_artist} {album} {title}")
         con.execute(
-            "INSERT OR REPLACE INTO tracks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (path, mtime, artist, album_artist, album, title, track, hay),
+            "INSERT OR REPLACE INTO tracks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (path, mtime, artist, album_artist, album, title, track, hay, genre),
         )
         if path in known:
             updated += 1
