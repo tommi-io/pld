@@ -14,7 +14,7 @@ from textual.theme import Theme
 from textual.timer import Timer
 from textual.widgets import DataTable, Input, Tree
 
-from . import config, downloader, online, playlists
+from . import config, downloader, online, playlists, session
 from .keys import display_key, types_text
 from .library import Track
 from .notify import Notifier, available as notifications_available
@@ -22,7 +22,9 @@ from .player import Player
 from .playlists import PlaylistEntry, PlaylistRef
 from .scanner import scan
 from .screens import ConfirmScreen, PlaylistPicker
+from .session import REPEAT_MODES, Session
 from .settings import load_settings
+from .shuffle import moves_for, shuffle_order
 from .views import AVAILABLE, OnlineView, PlaylistsView
 from .widgets import HelpPane, NowPlaying, ViewTabs
 
@@ -53,6 +55,8 @@ ACTIONS = {
     "seek_forward": (f"seek({SEEK})", f"+{SEEK}s"),
     "volume_up": (f"volume({VOLUME_STEP})", "Vol+"),
     "volume_down": (f"volume(-{VOLUME_STEP})", "Vol−"),
+    "shuffle": ("shuffle", "Shuffle"),
+    "repeat": ("cycle_repeat", "Repeat"),
     "cycle_view": ("toggle_view", "Switch view"),
     "search": ("focus_search", "Search"),
     "online": ("go_online", "Search online"),
@@ -162,7 +166,7 @@ class PldApp(App):
         )
         return variables
 
-    def __init__(self) -> None:
+    def __init__(self, mpv_command: list[str] | None = None) -> None:
         super().__init__()
         warnings = list(SETTINGS_WARNINGS)
 
@@ -193,7 +197,10 @@ class PldApp(App):
         self.query_text = ""
         self.local_count = 0  # how many local results the current view has
         self.queue: list[Track] = []  # mirror of mpv's playlist
-        self.player = Player(on_change=self.player_changed)
+        self.player = Player(on_change=self.player_changed, mpv_command=mpv_command)
+        # False until mpv is up and the last session is back: saving before that would
+        # overwrite the saved queue with an empty one (for example when mpv fails to start)
+        self._session_ready = False
         self._shown_index: int | None = None
         self._search_timer: Timer | None = None
 
@@ -240,7 +247,43 @@ class PldApp(App):
             await self.player.close()  # stops an mpv that started but never answered
             self.exit(return_code=1, message=str(e))
             return
+        if S.playback.resume:
+            await self.restore_session()
+        self._session_ready = True
+        self.render_queue()
         self.set_interval(0.1, self.refresh_now_playing)
+
+    async def restore_session(self) -> None:
+        saved = session.load()
+        if saved is None:
+            return
+        saved = session.prune(saved)
+        self.queue = list(saved.tracks)
+        if saved.index is not None:
+            # the restored song is paused, not starting: no desktop notification for it
+            self._notified = (saved.index, saved.tracks[saved.index].path)
+        try:
+            await self.player.restore(
+                [t.path for t in saved.tracks], saved.index, saved.position, saved.volume
+            )
+            await self.player.set_repeat(saved.repeat)
+        except RuntimeError as e:
+            self.notify(escape(f"Could not restore the last queue: {e}"), severity="warning")
+
+    def save_session(self) -> None:
+        if not (S.playback.resume and self._session_ready):
+            return
+        index = self.player.index
+        current = self.player.path is not None and index is not None and 0 <= index < len(self.queue)
+        session.save(
+            Session(
+                list(self.queue),
+                index if current else None,
+                self.player.position if current else 0.0,
+                self.player.repeat,
+                self.player.volume,
+            )
+        )
 
     # --- views ---
     def library_widget(self):
@@ -276,6 +319,7 @@ class PldApp(App):
         if self.queue:
             table.move_cursor(row=min(row, len(self.queue) - 1))
         table.border_title = f"Queue ({len(self.queue)})"
+        self.save_session()  # every queue change and every song change ends up here
 
     async def enqueue(
         self, tracks: list[Track], play_next: bool = False, notify: bool = True
@@ -507,7 +551,9 @@ class PldApp(App):
         self.exit()  # on_unmount stops mpv
 
     async def on_unmount(self) -> None:
-        # runs however the app ends (quit key, exit(), an error): stop mpv and remove its socket
+        # runs however the app ends (quit key, exit(), an error): save the queue while mpv
+        # still knows the position, then stop mpv and remove its socket
+        self.save_session()
         await self.player.close()
 
     def action_focus_search(self) -> None:
@@ -686,6 +732,39 @@ class PldApp(App):
         self.queue.clear()
         self.render_queue()
         self.notify("Queue cleared")
+
+    def action_shuffle(self) -> None:
+        # exclusive: a second press waits for the first shuffle instead of interleaving with it
+        self.run_worker(self.shuffle_queue(), group="shuffle", exclusive=True)
+
+    async def shuffle_queue(self) -> None:
+        index = self.player.index if self.player.path is not None else None
+        order = shuffle_order(len(self.queue), index)
+        moves = moves_for(order)
+        if not moves:
+            return
+        for src, dst in moves:
+            try:
+                await self.player.move(src, dst)
+            except RuntimeError as e:
+                self.notify(escape(str(e)), severity="warning")
+                break
+            # the same move on our copy, right away: the queue always matches mpv's playlist
+            self.queue.insert(dst, self.queue.pop(src))
+        else:
+            self.notify("Queue shuffled")
+        self.render_queue()
+
+    async def action_cycle_repeat(self) -> None:
+        mode = REPEAT_MODES[(REPEAT_MODES.index(self.player.repeat) + 1) % len(REPEAT_MODES)]
+        try:
+            await self.player.set_repeat(mode)
+        except RuntimeError as e:
+            self.notify(escape(str(e)), severity="warning")
+            return
+        labels = {"off": "off", "all": "whole queue", "one": "current song"}
+        self.notify(f"Repeat: {labels[mode]}")
+        self.save_session()
 
     async def action_play_pause(self) -> None:
         await self.run_player(self.player.toggle_pause())

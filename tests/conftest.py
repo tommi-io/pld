@@ -10,3 +10,9 @@ import tempfile
 _HOME = tempfile.mkdtemp(prefix="pld-tests-")
 for _name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"):
     os.environ[_name] = os.path.join(_HOME, _name.lower())
+
+# no desktop notifications from the app tests
+_CONFIG = os.path.join(os.environ["XDG_CONFIG_HOME"] if os.name != "nt" else os.environ["APPDATA"], "pld")
+os.makedirs(_CONFIG, exist_ok=True)
+with open(os.path.join(_CONFIG, "config.toml"), "w", encoding="utf-8") as _f:
+    _f.write("[notifications]\nenabled = false\n")

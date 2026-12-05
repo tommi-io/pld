@@ -81,6 +81,8 @@ class NowPlaying(Static):
             return
 
         vol = f"vol {int(player.volume)}%"
+        if player.repeat != "off":
+            vol += f"  repeat {player.repeat}"
         left, right = fmt_time(player.position), fmt_time(player.duration)
         bar_width = max(width - len(left) - len(right) - len(vol) - 4, 5)
         ratio = min(max(player.position / player.duration, 0), 1) if player.duration else 0
