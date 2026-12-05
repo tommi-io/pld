@@ -50,6 +50,7 @@ class TrackInfo:
     number: int  # 0 = unknown
     total: int
     cover_url: str
+    genre: str = ""  # filled in by the downloader, from MusicBrainz
 
 
 def _names(artists: list[dict] | None) -> str:

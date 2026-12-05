@@ -1,4 +1,5 @@
 import base64
+import dataclasses
 import re
 import shutil
 import tempfile
@@ -12,6 +13,7 @@ from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4Cover
 from mutagen.oggopus import OggOpus
 
+from .musicbrainz import album_genre
 from .online import TrackInfo
 from .paths import safe_filename
 from .scanner import AUDIO_EXTS
@@ -68,6 +70,8 @@ def _tag_mp3(path: Path, t: TrackInfo, cover: bytes | None) -> None:
     tags["artist"] = t.artists
     tags["albumartist"] = t.album_artist
     tags["album"] = t.album
+    if t.genre:
+        tags["genre"] = t.genre
     if t.year:
         tags["date"] = t.year
     if t.number:
@@ -89,6 +93,8 @@ def _tag_m4a(path: Path, t: TrackInfo, cover: bytes | None) -> None:
     audio["\xa9ART"] = [t.artists]
     audio["aART"] = [t.album_artist]
     audio["\xa9alb"] = [t.album]
+    if t.genre:
+        audio["\xa9gen"] = [t.genre]
     if t.year:
         audio["\xa9day"] = [t.year]
     if t.number:
@@ -105,6 +111,8 @@ def _tag_opus(path: Path, t: TrackInfo, cover: bytes | None) -> None:
     audio["artist"] = [t.artists]
     audio["albumartist"] = [t.album_artist]
     audio["album"] = [t.album]
+    if t.genre:
+        audio["genre"] = [t.genre]
     if t.year:
         audio["date"] = [t.year]
     if t.number:
@@ -138,45 +146,67 @@ def _existing(folder: Path, stem: str) -> Path | None:
     return None
 
 
-def download_one(t: TrackInfo, music_dir: Path, covers: dict[str, bytes | None]) -> Path:
+def _fetch_audio(t: TrackInfo, tmp: Path) -> Path:
+    """Download the song's audio from YouTube into tmp, converted to the chosen format."""
+    source_format, codec = FORMATS[D.format]
+    postprocessor = {"key": "FFmpegExtractAudio", "preferredcodec": codec}
+    if codec == "mp3":
+        postprocessor["preferredquality"] = str(D.mp3_bitrate)  # kbps
+
+    options = {
+        "format": source_format,
+        "outtmpl": str(tmp / "%(id)s.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "logger": _Silent(),
+        "postprocessors": [postprocessor],
+    }
+    # imported here, not at the top: yt-dlp is slow to load and only downloads need it
+    from yt_dlp import YoutubeDL
+
+    with YoutubeDL(options) as ydl:
+        ydl.download([f"https://music.youtube.com/watch?v={t.video_id}"])
+
+    source = tmp / f"{t.video_id}.{codec}"
+    if not source.exists():
+        raise RuntimeError(f"{codec} file not produced (is ffmpeg installed and complete?)")
+    return source
+
+
+def _genre(t: TrackInfo, genres: dict[tuple[str, str], str]) -> str:
+    """The album's genre, looked up once per album; "" when MusicBrainz cannot tell."""
+    key = (t.album_artist, t.album)
+    if key not in genres:
+        try:
+            genres[key] = album_genre(*key)[0]
+        except Exception:
+            genres[key] = ""  # no genre is not a reason to lose the download
+    return genres[key]
+
+
+def download_one(
+    t: TrackInfo,
+    music_dir: Path,
+    covers: dict[str, bytes | None],
+    genres: dict[tuple[str, str], str],
+) -> Path:
     folder = music_dir / safe(t.album_artist) / safe(t.album)
     stem = safe(t.title)
     present = _existing(folder, stem)
     if present is not None:
         return present  # already downloaded (even in another format): no duplicates
 
-    source_format, codec = FORMATS[D.format]
-    postprocessor = {"key": "FFmpegExtractAudio", "preferredcodec": codec}
-    if codec == "mp3":
-        postprocessor["preferredquality"] = str(D.mp3_bitrate)  # kbps
-
     with tempfile.TemporaryDirectory(prefix="pld-") as tmp:
-        options = {
-            "format": source_format,
-            "outtmpl": str(Path(tmp) / "%(id)s.%(ext)s"),
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "noprogress": True,
-            "logger": _Silent(),
-            "postprocessors": [postprocessor],
-        }
-        # imported here, not at the top: yt-dlp is slow to load and only downloads need it
-        from yt_dlp import YoutubeDL
-
-        with YoutubeDL(options) as ydl:
-            ydl.download([f"https://music.youtube.com/watch?v={t.video_id}"])
-
-        source = Path(tmp) / f"{t.video_id}.{codec}"
-        if not source.exists():
-            raise RuntimeError(f"{codec} file not produced (is ffmpeg installed and complete?)")
-
+        source = _fetch_audio(t, Path(tmp))
+        t = dataclasses.replace(t, genre=_genre(t, genres))
         if t.cover_url not in covers:  # one cover per album, downloaded once
             covers[t.cover_url] = fetch_cover(t.cover_url)
         write_tags(source, t, covers[t.cover_url])
 
         folder.mkdir(parents=True, exist_ok=True)
-        dest = folder / f"{stem}.{codec}"
+        dest = folder / f"{stem}{source.suffix}"
         shutil.move(source, dest)
     return dest
 
@@ -194,10 +224,11 @@ def download_tracks(
     done = 0
     errors: list[str] = []
     covers: dict[str, bytes | None] = {}
+    genres: dict[tuple[str, str], str] = {}
     for i, t in enumerate(tracks, 1):
         progress(i, len(tracks), t.title)
         try:
-            path = download_one(t, music_dir, covers)
+            path = download_one(t, music_dir, covers, genres)
         except Exception as e:
             errors.append(f"{t.title}: {e}")
             continue
