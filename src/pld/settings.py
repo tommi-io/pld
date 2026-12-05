@@ -77,6 +77,7 @@ def _template(colors: dict[str, str]) -> str:
         "[playback]",
         f"seek_seconds = {DEFAULT_SEEK_SECONDS}  # seconds skipped by the ← → keys (1 to 120)",
         f"volume_step = {DEFAULT_VOLUME_STEP}  # how much + and − change the volume, in percentage points (1 to 50)",
+        "resume = true  # reopen with the last queue, song and position (paused)",
         "",
         "[download]",
         f'format = "{DEFAULT_DOWNLOAD_FORMAT}"  # "mp3", "m4a" or "opus" (m4a and opus are not re-encoded: original YouTube quality)',
@@ -177,9 +178,10 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
         else:
             warnings.append('views.enabled: needs a list of names, for example ["album", "online"]')
 
-    playback = _section(data, "playback", {"seek_seconds", "volume_step"}, warnings)
+    playback = _section(data, "playback", {"seek_seconds", "volume_step", "resume"}, warnings)
     seek_seconds = _int_option(playback, "seek_seconds", DEFAULT_SEEK_SECONDS, 1, 120, warnings, "playback")
     volume_step = _int_option(playback, "volume_step", DEFAULT_VOLUME_STEP, 1, 50, warnings, "playback")
+    resume = _bool_option(playback, "resume", True, warnings, "playback")
 
     download = _section(data, "download", {"format", "mp3_bitrate"}, warnings)
     audio_format = DEFAULT_DOWNLOAD_FORMAT
@@ -231,7 +233,7 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
         ),
         views=views,
         download=SimpleNamespace(format=audio_format, mp3_bitrate=mp3_bitrate),
-        playback=SimpleNamespace(seek_seconds=seek_seconds, volume_step=volume_step),
+        playback=SimpleNamespace(seek_seconds=seek_seconds, volume_step=volume_step, resume=resume),
         colors=SimpleNamespace(**colors),
     )
 

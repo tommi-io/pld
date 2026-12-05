@@ -14,6 +14,8 @@ KEYS = {
     "seek_forward": ("right", "seek forward"),
     "volume_up": ("plus", "volume up"),
     "volume_down": ("minus", "volume down"),
+    "shuffle": ("s", "shuffle the songs after the current one"),
+    "repeat": ("r", "repeat: off / queue / song"),
     "cycle_view": ("v", "switch view"),
     "search": ("/", "go to the search box"),
     "online": ("o", "search online for the typed text"),

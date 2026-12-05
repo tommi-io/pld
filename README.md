@@ -8,7 +8,8 @@ YouTube Music and downloads it with the right tags into `Artist/Album/Title.ext`
 
 - **Local library** indexed in SQLite (fast search, accent-insensitive, incremental rescans).
 - **Views as modules**: albums, artists, songs, online. Choose which ones are active, and in what order, from the config file.
-- **Queue** backed by mpv's playlist: add, *play next*, remove, clear, jump to a track.
+- **Queue** backed by mpv's playlist: add, *play next*, remove, clear, jump to a track, **shuffle** the songs still to come, **repeat** the queue or one song.
+- **Session resume**: reopen pld and the queue is back where you left it, paused at the same point.
 - **Online search** on YouTube Music and **download** with yt-dlp as MP3, M4A or Opus, with title, artist, album artist, track number, year and cover art. Tracks are queued as soon as each one is ready, so an album starts playing after its first song.
 - **Desktop notifications** when a song starts, with the album cover (optional).
 - **Playlists** kept as plain M3U8 files in `<music folder>/Playlists/`: add songs from anywhere with `P`, reorder them, remove them.
@@ -93,6 +94,7 @@ enabled = ["album", "artist", "playlists", "online"]   # order of the tabs; the 
 [playback]
 seek_seconds = 10
 volume_step = 5
+resume = true               # reopen with the last queue, song and position (paused)
 
 [download]
 format = "opus"             # "mp3", "m4a" or "opus"
@@ -121,6 +123,7 @@ Albums are grouped by *album artist* (the `albumartist` tag, or the artist witho
 ## Notes
 
 - The index and caches live in `~/.cache/pld/` (Windows: `%LOCALAPPDATA%\pld\cache`); your files are never modified.
+- The queue is saved in `session.json`, next to `config.toml`. Delete it to start with an empty queue.
 - Recent versions of yt-dlp may need a JavaScript runtime (deno or node) for YouTube. If downloads fail with an error about it, install one.
 - For personal use. Downloading from YouTube may go against its terms of service in your country or for your use: that is your responsibility.
 

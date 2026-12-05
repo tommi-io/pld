@@ -27,6 +27,8 @@ HELP = [
         (_keys("next", "prev"), "Next / previous"),
         (_keys("seek_back", "seek_forward"), f"−{_SEEK} s / +{_SEEK} s"),
         (_keys("volume_up", "volume_down"), f"Volume ±{_STEP}"),
+        (_keys("shuffle"), "Shuffle the rest of the queue"),
+        (_keys("repeat"), "Repeat: off / queue / song"),
     ]),
     ("Library", [
         (_keys("cycle_view"), "Switch view"),
