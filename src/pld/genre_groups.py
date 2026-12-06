@@ -46,6 +46,9 @@ _RULES = [
 ]
 
 
+_BROAD = {broad.casefold(): broad for broad in [*_TABLE.values(), *(b for _, b in _KEYWORDS)]}
+
+
 def broad_genre(name: str, overrides: dict[str, str] | None = None) -> str:
     """The broad genre a specific one belongs to; "" stays ""."""
     if not name:
@@ -53,7 +56,7 @@ def broad_genre(name: str, overrides: dict[str, str] | None = None) -> str:
     key = name.casefold()
     for specific, broad in (overrides or {}).items():
         if specific.casefold() == key:
-            return broad
+            return _BROAD.get(broad.casefold(), broad)  # "rock" joins the built-in "Rock"
     if key in _TABLE:
         return _TABLE[key]
     for rule, broad in _RULES:
@@ -64,14 +67,21 @@ def broad_genre(name: str, overrides: dict[str, str] | None = None) -> str:
 
 def group_genres(genres: list[Genre], overrides: dict[str, str] | None = None) -> list[Genre]:
     """One Genre per broad name, holding the specific genres it stands for; no genre last."""
-    groups: dict[str, set[str]] = {}
+    groups: dict[str, set[str]] = {}  # by casefolded name: "Zeuhl" and "zeuhl" are one group
+    spelling: dict[str, str] = {}
     for genre in genres:
         if genre.name:
             for specific in genre.specific:
-                groups.setdefault(broad_genre(specific, overrides), set()).add(specific)
+                broad = broad_genre(specific, overrides)
+                key = broad.casefold()
+                groups.setdefault(key, set()).add(specific)
+                if specific.casefold() == key:  # a tag's own spelling beats an override's
+                    spelling[key] = specific
+                spelling.setdefault(key, broad)
+    spelling.update({key: _BROAD[key] for key in groups if key in _BROAD})  # built-in names win
     result = [
-        Genre(broad, tuple(sorted(members, key=str.casefold)))
-        for broad, members in sorted(groups.items(), key=lambda item: item[0].casefold())
+        Genre(spelling[key], tuple(sorted(members, key=str.casefold)))
+        for key, members in sorted(groups.items())
     ]
     if any(not genre.name for genre in genres):
         result.append(Genre(""))

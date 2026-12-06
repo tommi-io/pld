@@ -89,7 +89,7 @@ def _template(colors: dict[str, str]) -> str:
         "[genres]",
         'style = "specific"  # "specific" (Progressive Rock, Big Beat…) or "simple" (Rock, Electronic…) in the Genres view',
         "# [genres.groups]",
-        '# "New Wave" = "Rock"  # where a genre goes in the simple style',
+        '# "New Wave" = "Pop"  # where a genre goes in the simple style',
         "",
         "[playlists]",
         f'folder = "{DEFAULT_PLAYLISTS_FOLDER}"  # where the .m3u8 files live: relative to the music folder, or an absolute path',

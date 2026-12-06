@@ -37,3 +37,26 @@ def test_group_genres():
 def test_genre_specific():
     assert Genre("Funk").specific == ("Funk",)
     assert Genre("Rock", ("A", "B")).specific == ("A", "B")
+
+
+def test_override_to_existing_group_in_other_case():
+    assert broad_genre("Emo", {"Emo": "rock"}) == "Rock"
+    assert group_genres([Genre("Rock"), Genre("Emo")], {"Emo": "rock"}) == [Genre("Rock", ("Emo", "Rock"))]
+
+
+def test_groups_differing_only_in_case_merge():
+    assert group_genres([Genre("Zeuhl"), Genre("Magma")], {"Magma": "zeuhl"}) == [Genre("Zeuhl", ("Magma", "Zeuhl"))]
+
+
+def test_template_example_changes_something():
+    import re
+
+    from pld.settings import COLORS, _template
+
+    text = _template({n: v for n, (v, _) in COLORS.items()})
+    specific, broad = re.search(r'# "([^"]+)" = "([^"]+)"  # where a genre goes', text).groups()
+    assert broad_genre(specific) != broad
+
+
+def test_builtin_group_spelling_wins_over_tag_case():
+    assert group_genres([Genre("rock"), Genre("Classic Rock")]) == [Genre("Rock", ("Classic Rock", "rock"))]
