@@ -92,7 +92,8 @@ pld genres apply   # write the genres into the files (songs that have a genre ar
 pld genres undo    # put the files back as they were before 'apply'
 ```
 
-Downloaded songs get their album's genre automatically.
+Downloads can get their album's genre automatically: set `genres = true` in the
+`[download]` section of the config file (off by default).
 
 ## Configuration
 

@@ -83,6 +83,7 @@ def _template(colors: dict[str, str]) -> str:
         "[download]",
         f'format = "{DEFAULT_DOWNLOAD_FORMAT}"  # "mp3", "m4a" or "opus" (m4a and opus are not re-encoded: original YouTube quality)',
         f"mp3_bitrate = {DEFAULT_MP3_BITRATE}  # mp3 only, in kbps (64 to 320)",
+        "genres = false  # look up the album's genre on MusicBrainz when downloading",
         "",
         "[playlists]",
         f'folder = "{DEFAULT_PLAYLISTS_FOLDER}"  # where the .m3u8 files live: relative to the music folder, or an absolute path',
@@ -185,7 +186,7 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
     resume = _bool_option(playback, "resume", True, warnings, "playback")
     media_keys = _bool_option(playback, "media_keys", True, warnings, "playback")
 
-    download = _section(data, "download", {"format", "mp3_bitrate"}, warnings)
+    download = _section(data, "download", {"format", "mp3_bitrate", "genres"}, warnings)
     audio_format = DEFAULT_DOWNLOAD_FORMAT
     if "format" in download:
         if download["format"] in DOWNLOAD_FORMATS:
@@ -196,6 +197,7 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
                 f"(choose from {', '.join(DOWNLOAD_FORMATS)})"
             )
     mp3_bitrate = _int_option(download, "mp3_bitrate", DEFAULT_MP3_BITRATE, 64, 320, warnings, "download")
+    download_genres = _bool_option(download, "genres", False, warnings, "download")
 
     playlists = _section(data, "playlists", {"folder", "allow_duplicates"}, warnings)
     playlists_folder = DEFAULT_PLAYLISTS_FOLDER
@@ -234,7 +236,7 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
             enabled=notify_enabled, cover=notify_cover, timeout_seconds=notify_timeout
         ),
         views=views,
-        download=SimpleNamespace(format=audio_format, mp3_bitrate=mp3_bitrate),
+        download=SimpleNamespace(format=audio_format, mp3_bitrate=mp3_bitrate, genres=download_genres),
         playback=SimpleNamespace(
             seek_seconds=seek_seconds, volume_step=volume_step, resume=resume,
             media_keys=media_keys,

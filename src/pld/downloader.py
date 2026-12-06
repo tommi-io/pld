@@ -176,7 +176,10 @@ def _fetch_audio(t: TrackInfo, tmp: Path) -> Path:
 
 
 def _genre(t: TrackInfo, genres: dict[tuple[str, str], str]) -> str:
-    """The album's genre, looked up once per album; "" when MusicBrainz cannot tell."""
+    """The album's genre, looked up once per album; "" when MusicBrainz cannot tell
+    or the lookup is off ([download] genres = false)."""
+    if not D.genres:
+        return ""
     key = (t.album_artist, t.album)
     if key not in genres:
         try:

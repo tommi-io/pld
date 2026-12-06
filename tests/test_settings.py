@@ -32,3 +32,19 @@ def test_default_keys_have_no_conflicts():
 def test_media_keys_default_and_off():
     assert _parse({}, []).playback.media_keys is True
     assert _parse({"playback": {"media_keys": False}}, []).playback.media_keys is False
+
+
+def test_download_genres_default():
+    warnings = []
+    assert _parse({}, warnings).download.genres is False
+    assert warnings == []
+
+
+def test_download_genres_true():
+    assert _parse({"download": {"genres": True}}, []).download.genres is True
+
+
+def test_download_genres_bad():
+    warnings = []
+    assert _parse({"download": {"genres": "yes"}}, warnings).download.genres is False
+    assert len(warnings) == 1 and "download.genres" in warnings[0]

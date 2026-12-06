@@ -22,8 +22,9 @@ def test_tag_mp3_writes_genre(tmp_path):
     assert read_genre(q) == ""
 
 
-def _fake_fetch(monkeypatch):
+def _fake_fetch(monkeypatch, genres=True):
     monkeypatch.setattr(downloader.D, "format", "mp3")
+    monkeypatch.setattr(downloader.D, "genres", genres, raising=False)
 
     def fetch(t, tmp: Path) -> Path:
         return make_mp3(tmp / f"{t.video_id}.mp3")
@@ -58,4 +59,14 @@ def test_genre_lookup_failure_does_not_block_download(monkeypatch, tmp_path):
     monkeypatch.setattr(downloader, "album_genre", album_genre)
     done, errors = downloader.download_tracks([_track("One")], tmp_path, progress=lambda *a: None)
     assert (done, errors) == (1, [])
+    assert read_genre(tmp_path / "Art" / "Album" / "One.mp3") == ""
+
+
+def test_download_skips_genre_when_off(monkeypatch, tmp_path):
+    _fake_fetch(monkeypatch, genres=False)
+    calls = []
+    monkeypatch.setattr(downloader, "album_genre", lambda *key: calls.append(key) or ("Funk", "album"))
+    done, errors = downloader.download_tracks([_track("One")], tmp_path, progress=lambda *a: None)
+    assert (done, errors) == (1, [])
+    assert calls == []
     assert read_genre(tmp_path / "Art" / "Album" / "One.mp3") == ""
