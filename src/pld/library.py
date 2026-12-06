@@ -19,6 +19,11 @@ class Album(NamedTuple):
 
 class Genre(NamedTuple):
     name: str  # "" = the songs without a genre
+    members: tuple[str, ...] = ()  # the specific genres a broad one stands for; () = just name
+
+    @property
+    def specific(self) -> tuple[str, ...]:
+        return self.members or (self.name,)
 
 
 def _like(word: str) -> str:
