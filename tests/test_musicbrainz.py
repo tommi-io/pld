@@ -71,9 +71,9 @@ def test_low_score_not_found(monkeypatch):
     assert mb.album_genre("Pink Floyd", "Dark") == ("", "not found")
 
 
-def test_network_error_not_found(monkeypatch):
+def test_network_error_is_error_not_not_found(monkeypatch):
     _fake(monkeypatch, {"release-group/": LookupError("down")})
-    assert mb.album_genre("Pink Floyd", "Dark") == ("", "not found")
+    assert mb.album_genre("Pink Floyd", "Dark") == ("", "error")
 
 
 def test_query_escapes_quotes(monkeypatch):
@@ -132,8 +132,8 @@ def test_get_retries_with_backoff_then_fails(monkeypatch):
     monkeypatch.setattr(mb.urllib.request, "urlopen", urlopen)
     with pytest.raises(LookupError):
         mb._get("artist/x", {})
-    assert len(attempts) == 4
-    assert [s for s in clock.sleeps if s >= 2] == [2, 4, 8]
+    assert len(attempts) == 6
+    assert [s for s in clock.sleeps if s >= 2] == [2, 4, 8, 16, 30]
 
 
 def test_get_recovers_after_rate_limit(monkeypatch):

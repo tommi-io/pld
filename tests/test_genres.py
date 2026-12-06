@@ -293,3 +293,28 @@ def test_cli_apply_reports_unmatched_rows(music, capsys):
     out = capsys.readouterr().out
     assert "1 files" in out
     assert "Art — Renamed" in out
+
+
+def test_preview_rerun_keeps_rows_and_retries_errors(music):
+    _song(music, "Art", "A", "one")
+    _song(music, "Art", "B", "two")
+    _song(music, "Art", "C", "three")
+    scan(music)
+    genres.write_preview([
+        genres.Row("Krautrock", "Art", "A", "album"),  # edited by the user
+        genres.Row("", "Art", "B", "error"),
+        genres.Row("", "Art", "C", "not found"),
+    ])
+    asked = []
+
+    def lookup(artist, album):
+        asked.append(album)
+        return "Funk", "album"
+
+    rows = genres.build_preview(music, lookup=lookup, previous=genres.read_preview())
+    assert asked == ["B"]
+    assert rows == [
+        genres.Row("Krautrock", "Art", "A", "album"),
+        genres.Row("Funk", "Art", "B", "album"),
+        genres.Row("", "Art", "C", "not found"),
+    ]

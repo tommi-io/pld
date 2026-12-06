@@ -36,7 +36,7 @@ def _request(url: str) -> dict:
             _last = time.monotonic()
 
 
-RETRY_WAITS = (2, 4, 8)  # seconds; MusicBrainz answers 503 when it is busy or we are too fast
+RETRY_WAITS = (2, 4, 8, 16, 30)  # seconds; MusicBrainz answers 503 when it is busy or we are too fast
 
 
 def _get(path: str, params: dict[str, str]) -> dict:
@@ -86,7 +86,8 @@ def _bare_title(album: str) -> str:
 
 
 def album_genre(album_artist: str, album: str) -> tuple[str, str]:
-    """(genre, source): source is "album", "artist" or "not found" (genre "" then)."""
+    """(genre, source): source is "album", "artist", "not found" or "error" (no answer from
+    MusicBrainz: worth asking again later); genre is "" for the last two."""
     try:
         found = _get(
             "release-group/",
@@ -111,6 +112,8 @@ def album_genre(album_artist: str, album: str) -> tuple[str, str]:
         genre = pick_genre(_get(f"artist/{artist_id}", {"inc": "genres"}).get("genres", []))
         if genre:
             return genre, "artist"
-    except (LookupError, TypeError, AttributeError, ValueError):
-        pass  # no answer, or an answer shaped differently than expected: no genre
+    except LookupError:
+        return "", "error"  # no answer (busy, offline): not the same as "no genre"
+    except (TypeError, AttributeError, ValueError):
+        pass  # an answer shaped differently than expected: no genre
     return "", "not found"

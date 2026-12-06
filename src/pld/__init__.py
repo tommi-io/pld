@@ -78,12 +78,22 @@ def run_genres(step: str | None, music_dir: Path) -> None:
         def progress(i: int, total: int, row: "genres.Row") -> None:
             print(f"[{i}/{total}] {row.album_artist} — {row.album}: {row.genre or '-'} ({row.source})", flush=True)
 
+        previous: list[genres.Row] = []
+        if genres.preview_path().exists():
+            try:
+                previous = genres.read_preview()
+                print("Keeping the existing preview (and your edits); asking again only for errors.")
+            except ValueError as error:
+                print(f"{error}\nFix or delete it, then run 'pld genres' again.")
+                return
         print("Looking up genres on MusicBrainz (about 2 s per album)...")
-        rows = genres.build_preview(music_dir, progress=progress)
+        rows = genres.build_preview(music_dir, progress=progress, previous=previous)
         path = genres.write_preview(rows)
         counts = Counter(row.source for row in rows)
         print(f"\n{len(rows)} albums: {counts['album']} by album, {counts['artist']} by artist, "
-              f"{counts['not found']} not found.")
+              f"{counts['not found']} not found, {counts['error']} errors.")
+        if counts["error"]:
+            print("MusicBrainz did not answer for some albums: run 'pld genres' again to retry only those.")
         print(f"Preview: {path}\nCheck it (edit any genre you like), then run: pld genres apply")
     elif step == "apply":
         if not genres.preview_path().exists():

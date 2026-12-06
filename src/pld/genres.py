@@ -79,8 +79,10 @@ Lookup = Callable[[str, str], tuple[str, str]]
 _HEADER = """\
 # pld genres: one line per album that has songs without a genre.
 # Columns, separated by a TAB: genre, album artist, album, where the genre came from
-# (album = the album's own genre on MusicBrainz, artist = the artist's main genre).
+# (album = the album's own genre on MusicBrainz, artist = the artist's main genre,
+# error = MusicBrainz did not answer: run 'pld genres' again to retry only those).
 # Fix any genre you like; an empty genre (or a deleted line) leaves that album alone.
+# Running 'pld genres' again keeps your edits; delete this file to start over.
 # Then run: pld genres apply
 """
 
@@ -115,14 +117,23 @@ def build_preview(
     music_dir: Path,
     lookup: Lookup = album_genre,
     progress: Callable[[int, int, Row], None] | None = None,
+    previous: list[Row] | None = None,
 ) -> list[Row]:
-    """Look up a genre for every album with at least one song without a genre."""
+    """Look up a genre for every album with at least one song without a genre.
+
+    Albums already in `previous` (an earlier preview, maybe edited) keep their row as it is,
+    except those whose lookup failed ("error"): only those are asked again.
+    """
+    known = {(r.album_artist, r.album): r for r in previous or [] if r.source != "error"}
     scan(music_dir)
     keys = sorted(_albums(only_missing=True), key=lambda k: (k[0].casefold(), k[1].casefold()))
     rows = []
     for i, (album_artist, album) in enumerate(keys, 1):
-        genre, source = lookup(album_artist, album)
-        row = Row(_clean(genre), album_artist, album, source)
+        if (album_artist, album) in known:
+            row = known[(album_artist, album)]
+        else:
+            genre, source = lookup(album_artist, album)
+            row = Row(_clean(genre), album_artist, album, source)
         rows.append(row)
         if progress:
             progress(i, len(keys), row)
