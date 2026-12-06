@@ -20,13 +20,17 @@ from textual.widgets import DataTable, Tree
 from . import playlists
 from .library import (
     Album,
+    Genre,
     Track,
     album_tracks,
     artist_albums,
     artist_tracks,
+    genre_albums,
+    genre_tracks,
     search,
     search_albums,
     search_artists,
+    search_genres,
 )
 from .online import OnlineAlbum
 from .playlists import PlaylistEntry, PlaylistRef
@@ -64,6 +68,8 @@ class LibraryTree(Tree):
         data = node.data if node is not None else None
         if isinstance(data, Album):
             return album_tracks(data)
+        if isinstance(data, Genre):
+            return genre_tracks(data)
         if isinstance(data, Track):
             return [data]
         if isinstance(data, str):  # an artist
@@ -78,6 +84,9 @@ class LibraryTree(Tree):
         if isinstance(data, Album):
             for t in album_tracks(data):
                 node.add_leaf(track_label(t, data.artist), data=t)
+        elif isinstance(data, Genre):  # checked before str: a Genre is not an artist
+            for a in genre_albums(data):
+                node.add(Text(f"{a.album}  —  {a.artist}"), data=a)
         elif isinstance(data, str):  # an artist: their albums
             for a in artist_albums(data):
                 node.add(Text(a.album), data=a)
@@ -109,6 +118,20 @@ class ArtistView(LibraryTree):
         self.root.expand()
         self.total = len(artists)
         self.border_title = f"Artists ({self.total})"
+
+
+class GenreView(LibraryTree):
+    NAME = "genre"
+    LABEL = "Genres"
+
+    def load(self, query: str) -> None:
+        self.clear()
+        genres = search_genres(query)
+        for g in genres:
+            self.root.add(Text(g.name or "(no genre)"), data=g)
+        self.root.expand()
+        self.total = len(genres)
+        self.border_title = f"Genres ({self.total})"
 
 
 class PlaylistsView(LibraryTree):
@@ -275,5 +298,5 @@ class OnlineView(DataTable):
 
 
 AVAILABLE = {
-    cls.NAME: cls for cls in (AlbumView, ArtistView, PlaylistsView, SongsView, OnlineView)
+    cls.NAME: cls for cls in (AlbumView, ArtistView, GenreView, PlaylistsView, SongsView, OnlineView)
 }

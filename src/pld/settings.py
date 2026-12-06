@@ -27,7 +27,7 @@ COLORS = {
     "bar_empty": ("#444444", "part still to be played"),
 }
 
-DEFAULT_VIEWS = ["album", "artist", "playlists", "all", "online"]
+DEFAULT_VIEWS = ["album", "artist", "genre", "playlists", "all", "online"]
 DEFAULT_QUEUE_WIDTH = 33
 DEFAULT_PLAYLISTS_FOLDER = "Playlists"
 DEFAULT_SEEK_SECONDS = 10
@@ -71,7 +71,7 @@ def _template(colors: dict[str, str]) -> str:
         "",
         "[views]",
         "# Active views, in tab order. The first one is the start view.",
-        '# Available: "album", "artist", "playlists", "all" (songs), "online"',
+        '# Available: "album", "artist", "genre", "playlists", "all" (songs), "online"',
         f"enabled = [{views}]",
         "",
         "[playback]",

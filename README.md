@@ -104,7 +104,7 @@ Downloads can get their album's genre automatically: set `genres = true` in the
 queue_width = 33            # % of the width
 
 [views]
-enabled = ["album", "artist", "playlists", "online"]   # order of the tabs; the first is the start view
+enabled = ["album", "artist", "genre", "playlists", "online"] # order of the tabs; the first is the start view
 
 [playback]
 seek_seconds = 10

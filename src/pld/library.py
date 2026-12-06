@@ -17,6 +17,10 @@ class Album(NamedTuple):
     album: str
 
 
+class Genre(NamedTuple):
+    name: str  # "" = the songs without a genre
+
+
 def _like(word: str) -> str:
     # % and _ are wildcards in LIKE: escape them
     escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -96,5 +100,34 @@ def artist_tracks(artist: str) -> list[Track]:
         "SELECT path, artist, album, track, title FROM tracks"
         " WHERE album_artist = ? ORDER BY album COLLATE NOCASE, track, title",
         [artist],
+    )
+    return [Track(*row) for row in rows]
+
+
+def search_genres(query: str) -> list[Genre]:
+    """Genres of the songs matching the query, alphabetical; no genre last."""
+    where, params = _where(query)
+    sql = (
+        "SELECT DISTINCT genre FROM tracks"
+        + where
+        + " ORDER BY genre = '', genre COLLATE NOCASE"
+    )
+    return [Genre(row[0]) for row in _rows(sql, params)]
+
+
+def genre_albums(genre: Genre) -> list[Album]:
+    rows = _rows(
+        "SELECT DISTINCT album_artist, album FROM tracks WHERE genre = ?"
+        " ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE",
+        [genre.name],
+    )
+    return [Album(*row) for row in rows]
+
+
+def genre_tracks(genre: Genre) -> list[Track]:
+    rows = _rows(
+        "SELECT path, artist, album, track, title FROM tracks WHERE genre = ?"
+        " ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE, track, title",
+        [genre.name],
     )
     return [Track(*row) for row in rows]
