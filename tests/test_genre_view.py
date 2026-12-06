@@ -131,3 +131,83 @@ def test_genre_view_empty_search(music):
         assert view.total == 0
 
     _run(scenario)
+
+
+# --- simple style ---
+from types import SimpleNamespace
+
+from pld import views
+
+
+def _style(monkeypatch, style, groups=None):
+    monkeypatch.setattr(views, "G", SimpleNamespace(style=style, groups=groups or {}))
+
+
+def test_genre_queries_take_members(music):
+    _song(music, "Aye", "A", "one", "Classic Rock")
+    _song(music, "Bee", "B", "two", "Progressive Rock")
+    _song(music, "Cee", "C", "three", "Jazz")
+    scan(music)
+    rock = Genre("Rock", ("Classic Rock", "Progressive Rock"))
+    assert [t.title for t in genre_tracks(rock)] == ["one", "two"]
+    assert genre_albums(rock) == [Album("Aye", "A"), Album("Bee", "B")]
+
+
+def test_simple_view_groups(music, monkeypatch):
+    _style(monkeypatch, "simple")
+    _song(music, "Fat", "F", "one", "Big Beat")
+    _song(music, "Pin", "P", "two", "Progressive Rock")
+    _song(music, "Nob", "N", "three")
+    scan(music)
+
+    async def scenario(view, pilot):
+        view.load("")
+        await pilot.pause()
+        assert [str(n.label) for n in view.root.children] == ["Electronic", "Rock", "(no genre)"]
+        assert view.border_title == "Genres (3)"
+
+    _run(scenario)
+
+
+def test_simple_view_search_and_selection(music, monkeypatch):
+    _style(monkeypatch, "simple")
+    _song(music, "Fat", "F", "Praise You", "Big Beat")
+    _song(music, "Daf", "D", "Other", "House")
+    _song(music, "Roc", "R", "Rocky", "Rock")
+    scan(music)
+
+    async def scenario(view, pilot):
+        view.load("praise")
+        await pilot.pause()
+        nodes = view.root.children
+        assert [str(n.label) for n in nodes] == ["Electronic"]
+        view.move_cursor(nodes[0])
+        assert sorted(t.title for t in view.selected_tracks()) == ["Other", "Praise You"]
+
+    _run(scenario)
+
+
+def test_simple_view_uses_overrides(music, monkeypatch):
+    _style(monkeypatch, "simple", {"big beat": "Dance"})
+    _song(music, "Fat", "F", "one", "Big Beat")
+    scan(music)
+
+    async def scenario(view, pilot):
+        view.load("")
+        await pilot.pause()
+        assert [str(n.label) for n in view.root.children] == ["Dance"]
+
+    _run(scenario)
+
+
+def test_specific_view_unchanged(music, monkeypatch):
+    _style(monkeypatch, "specific")
+    _song(music, "Fat", "F", "one", "Big Beat")
+    scan(music)
+
+    async def scenario(view, pilot):
+        view.load("")
+        await pilot.pause()
+        assert [str(n.label) for n in view.root.children] == ["Big Beat"]
+
+    _run(scenario)

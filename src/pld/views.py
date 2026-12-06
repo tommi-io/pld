@@ -18,6 +18,7 @@ from rich.text import Text
 from textual.widgets import DataTable, Tree
 
 from . import playlists
+from .genre_groups import broad_genre, group_genres
 from .library import (
     Album,
     Genre,
@@ -38,6 +39,7 @@ from .settings import load_settings
 from .text import normalize
 
 P = load_settings()[0].colors
+G = load_settings()[0].genres
 
 
 def track_label(track: Track, album_artist: str) -> Text:
@@ -127,6 +129,10 @@ class GenreView(LibraryTree):
     def load(self, query: str) -> None:
         self.clear()
         genres = search_genres(query)
+        if G.style == "simple":
+            # every group holds all its genres; the search only picks which groups are listed
+            shown = {broad_genre(g.name, G.groups) for g in genres}
+            genres = [g for g in group_genres(search_genres(""), G.groups) if g.name in shown]
         for g in genres:
             self.root.add(Text(g.name or "(no genre)"), data=g)
         self.root.expand()

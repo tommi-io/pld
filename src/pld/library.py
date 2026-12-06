@@ -120,19 +120,27 @@ def search_genres(query: str) -> list[Genre]:
     return [Genre(row[0]) for row in _rows(sql, params)]
 
 
+def _in(genre: Genre) -> tuple[str, list[str]]:
+    """'genre IN (?, ?)' for the specific genres a Genre stands for."""
+    names = list(genre.specific)
+    return "genre IN (" + ", ".join("?" for _ in names) + ")", names
+
+
 def genre_albums(genre: Genre) -> list[Album]:
+    clause, params = _in(genre)
     rows = _rows(
-        "SELECT DISTINCT album_artist, album FROM tracks WHERE genre = ?"
+        f"SELECT DISTINCT album_artist, album FROM tracks WHERE {clause}"
         " ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE",
-        [genre.name],
+        params,
     )
     return [Album(*row) for row in rows]
 
 
 def genre_tracks(genre: Genre) -> list[Track]:
+    clause, params = _in(genre)
     rows = _rows(
-        "SELECT path, artist, album, track, title FROM tracks WHERE genre = ?"
+        f"SELECT path, artist, album, track, title FROM tracks WHERE {clause}"
         " ORDER BY album_artist COLLATE NOCASE, album COLLATE NOCASE, track, title",
-        [genre.name],
+        params,
     )
     return [Track(*row) for row in rows]
