@@ -92,6 +92,19 @@ pld genres apply   # write the genres into the files (songs that have a genre ar
 pld genres undo    # put the files back as they were before 'apply'
 ```
 
+In the Genres view, genres can be shown as they are in the files (`style = "specific"`,
+the default) or grouped into broad ones (`"simple"`: Progressive Rock and Classic Rock
+under Rock, Big Beat under Electronic…). Files are never changed. To move a genre to
+another group:
+
+```toml
+[genres]
+style = "simple"
+
+[genres.groups]
+"New Wave" = "Pop"
+```
+
 Downloads can get their album's genre automatically: set `genres = true` in the
 `[download]` section of the config file (off by default).
 

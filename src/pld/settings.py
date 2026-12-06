@@ -27,6 +27,7 @@ COLORS = {
     "bar_empty": ("#444444", "part still to be played"),
 }
 
+GENRE_STYLES = ("specific", "simple")
 DEFAULT_VIEWS = ["album", "artist", "genre", "playlists", "all", "online"]
 DEFAULT_QUEUE_WIDTH = 33
 DEFAULT_PLAYLISTS_FOLDER = "Playlists"
@@ -84,6 +85,11 @@ def _template(colors: dict[str, str]) -> str:
         f'format = "{DEFAULT_DOWNLOAD_FORMAT}"  # "mp3", "m4a" or "opus" (m4a and opus are not re-encoded: original YouTube quality)',
         f"mp3_bitrate = {DEFAULT_MP3_BITRATE}  # mp3 only, in kbps (64 to 320)",
         "genres = false  # look up the album's genre on MusicBrainz when downloading",
+        "",
+        "[genres]",
+        'style = "specific"  # "specific" (Progressive Rock, Big Beat…) or "simple" (Rock, Electronic…) in the Genres view',
+        "# [genres.groups]",
+        '# "New Wave" = "Rock"  # where a genre goes in the simple style',
         "",
         "[playlists]",
         f'folder = "{DEFAULT_PLAYLISTS_FOLDER}"  # where the .m3u8 files live: relative to the music folder, or an absolute path',
@@ -199,6 +205,26 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
     mp3_bitrate = _int_option(download, "mp3_bitrate", DEFAULT_MP3_BITRATE, 64, 320, warnings, "download")
     download_genres = _bool_option(download, "genres", False, warnings, "download")
 
+    genres = _section(data, "genres", {"style", "groups"}, warnings)
+    genre_style = "specific"
+    if "style" in genres:
+        if genres["style"] in GENRE_STYLES:
+            genre_style = genres["style"]
+        else:
+            warnings.append(
+                f"genres.style: {genres['style']!r} is not valid (choose from {', '.join(GENRE_STYLES)})"
+            )
+    genre_groups: dict[str, str] = {}
+    if "groups" in genres:
+        if isinstance(genres["groups"], dict):
+            for specific, broad in genres["groups"].items():
+                if isinstance(broad, str) and broad.strip():
+                    genre_groups[specific] = broad.strip()
+                else:
+                    warnings.append(f"genres.groups: {specific!r} needs a genre name in quotes")
+        else:
+            warnings.append('genres.groups: needs a table, for example [genres.groups] "New Wave" = "Rock"')
+
     playlists = _section(data, "playlists", {"folder", "allow_duplicates"}, warnings)
     playlists_folder = DEFAULT_PLAYLISTS_FOLDER
     if "folder" in playlists:
@@ -237,6 +263,7 @@ def _parse(data: dict, warnings: list[str]) -> SimpleNamespace:
         ),
         views=views,
         download=SimpleNamespace(format=audio_format, mp3_bitrate=mp3_bitrate, genres=download_genres),
+        genres=SimpleNamespace(style=genre_style, groups=genre_groups),
         playback=SimpleNamespace(
             seek_seconds=seek_seconds, volume_step=volume_step, resume=resume,
             media_keys=media_keys,

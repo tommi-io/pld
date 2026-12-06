@@ -48,3 +48,29 @@ def test_download_genres_bad():
     warnings = []
     assert _parse({"download": {"genres": "yes"}}, warnings).download.genres is False
     assert len(warnings) == 1 and "download.genres" in warnings[0]
+
+
+def test_genres_defaults():
+    warnings = []
+    genres = _parse({}, warnings).genres
+    assert (genres.style, genres.groups, warnings) == ("specific", {}, [])
+
+
+def test_genres_simple_and_groups():
+    genres = _parse({"genres": {"style": "simple", "groups": {"New Wave": "Rock"}}}, []).genres
+    assert (genres.style, genres.groups) == ("simple", {"New Wave": "Rock"})
+
+
+def test_genres_bad_style():
+    warnings = []
+    assert _parse({"genres": {"style": "broad"}}, warnings).genres.style == "specific"
+    assert len(warnings) == 1 and "genres.style" in warnings[0]
+
+
+def test_genres_bad_groups():
+    warnings = []
+    assert _parse({"genres": {"groups": "x"}}, warnings).genres.groups == {}
+    assert len(warnings) == 1
+    warnings = []
+    assert _parse({"genres": {"groups": {"A": 3, "B": "Rock"}}}, warnings).genres.groups == {"B": "Rock"}
+    assert len(warnings) == 1
