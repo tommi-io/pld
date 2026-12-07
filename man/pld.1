@@ -1,0 +1,380 @@
+.TH PLD 1 "December 2026" "pld 0.1.0" "User Commands"
+.SH NAME
+pld \- a terminal music player for your local library, with YouTube Music downloads
+.SH SYNOPSIS
+.B pld
+.br
+.B pld config
+.br
+.B pld scan
+.br
+.B pld search
+.RI [ words ...]
+.br
+.B pld play
+.RI [ words ...]
+.br
+.B pld genres
+.RB [ apply | undo ]
+.br
+.B pld settings
+.SH DESCRIPTION
+.B pld
+plays the music in a local folder from a terminal interface built with Textual,
+using
+.BR mpv (1)
+for playback.
+When a song is not in the library, it can find it on YouTube Music and download it with
+.BR yt\-dlp ,
+tagged and saved as
+.IR "<music folder>/<album artist>/<album>/<title>.<ext>" .
+.PP
+The library is indexed in SQLite.
+Searches match every word given, in the artist, album artist, album or title,
+ignoring case and accents.
+.PP
+Without a command,
+.B pld
+opens the interface.
+Press \fB?\fP or \fBF1\fP inside it for the list of shortcuts.
+.SH COMMANDS
+.TP
+.B config
+Ask for the music folder and save it.
+.TP
+.B scan
+Build or update the library index.
+Only files that changed since the last scan are read again.
+Run it again after adding music by hand; downloads made from pld are indexed by themselves.
+.TP
+.BI search " words"
+Print the songs that match
+.I words
+(at most 50).
+.TP
+.BI play " words"
+Play the songs that match
+.I words
+(at most 500), without the interface.
+It reads one-letter commands on standard input:
+.RS
+.TP 8
+.B p
+pause / resume
+.PD 0
+.TP
+.B n
+next song
+.TP
+.B b
+previous song
+.TP
+.B f
+seek forward 10 seconds
+.TP
+.B r
+seek back 10 seconds
+.TP
+.BI v " n"
+set the volume to
+.I n
+(0 to 100)
+.TP
+.B i
+show the position and the length of the song
+.TP
+.B q
+quit
+.PD
+.RE
+.TP
+.B genres
+Look up a genre on MusicBrainz for every album that has songs without one
+(the album's most voted genre, or else the artist's), about two seconds per album,
+and write a preview file.
+No music file is changed.
+The preview is a TAB-separated file that can be edited; running
+.B pld genres
+again keeps those edits and only asks again for albums that failed.
+.TP
+.B genres apply
+Write the genres of the preview into the files.
+Songs that already have a genre are left alone.
+.TP
+.B genres undo
+Remove the genres written by
+.BR "genres apply" .
+A file whose genre was changed since then is skipped.
+.TP
+.B settings
+Print the path of the configuration file, creating it if it does not exist.
+.SH INTERFACE
+The window has the library on the left, in tabs called views, and the queue on the right.
+The views are
+.B album
+(albums),
+.B artist
+(artists),
+.B genre
+(genres),
+.B playlists
+(playlists),
+.B all
+(every song) and
+.B online
+(YouTube Music search);
+which ones appear, and in what order, is set in the configuration file.
+.PP
+.B Enter
+on a song adds it to the queue; on an album, artist or playlist it opens or closes it;
+in the queue it plays that song; in the online view it downloads the result.
+A search that finds nothing locally goes to the online view.
+.PP
+Playlists are plain M3U8 files in the playlists folder
+.RI ( "<music folder>/Playlists"
+by default).
+.SS Default keys
+Every key can be changed in the
+.B [keys]
+section of the configuration file.
+.TP 10
+.B p
+pause / resume
+.PD 0
+.TP
+.B n
+next song
+.TP
+.B b
+previous song
+.TP
+.B Left\fR, \fBRight
+seek backward / forward
+.TP
+.B +\fR, \fB\-
+volume up / down
+.TP
+.B s
+shuffle the songs after the current one
+.TP
+.B r
+repeat: off / queue / song
+.TP
+.B v
+switch view
+.TP
+.B /
+go to the search box
+.TP
+.B o
+search online for the typed text
+.TP
+.B a
+add to queue
+.TP
+.B A
+play after the current song
+.TP
+.B P
+add to a playlist
+.TP
+.B d
+remove from queue / playlist
+.TP
+.B D
+clear the queue and stop
+.TP
+.B K\fR, \fBJ
+move the song up / down in its playlist
+.TP
+.B h
+go to the library
+.TP
+.B l
+go to the queue
+.TP
+.B j\fR, \fBk
+cursor down / up
+.TP
+.B g\fR, \fBG
+jump to the top / bottom of the list
+.TP
+.B ?\fR, \fBF1
+show / hide the commands
+.TP
+.B Esc
+back to the library
+.TP
+.B q
+quit
+.PD
+.PP
+On Linux, media keys, the desktop's media controls and
+.BR playerctl (1)
+also drive pld, through MPRIS.
+.SH CONFIGURATION
+The configuration file is created on first run with a comment on every line.
+Delete a line to get its default back.
+Changes take effect on the next start.
+A mistake never stops pld: the line is ignored and a warning is shown.
+.PP
+Sections:
+.TP
+.B [layout]
+.B queue_width
+(10 to 80, percent of the width).
+.TP
+.B [views]
+.BR enabled :
+the views, in tab order; the first is the start view.
+.TP
+.B [playback]
+.BR seek_seconds ,
+.BR volume_step ,
+.B resume
+(reopen with the last queue, song and position, paused),
+.B media_keys
+(Linux, MPRIS).
+.TP
+.B [download]
+.B format
+.RB ( mp3 ,
+.B m4a
+or
+.BR opus ;
+m4a and opus are not re-encoded),
+.B mp3_bitrate
+(64 to 320),
+.B genres
+(look up the album's genre on MusicBrainz when downloading).
+.TP
+.B [genres]
+.B style
+.RB ( specific
+shows genres as they are in the files,
+.B simple
+groups them into broad ones such as Rock or Electronic).
+The subsection
+.B [genres.groups]
+moves a genre to another group, for example
+.BR "\(dqNew Wave\(dq = \(dqPop\(dq" .
+.TP
+.B [playlists]
+.B folder
+(relative to the music folder, or absolute),
+.BR allow_duplicates .
+.TP
+.B [notifications]
+.BR enabled ,
+.B cover
+(include the album cover),
+.B timeout_seconds
+(1 to 60).
+.TP
+.B [keys]
+One entry per action, using Textual key names
+.RB ( a ,
+.BR A ,
+.BR / ,
+.BR left ,
+.BR ctrl+d ,
+.BR f1 ,
+.BR question_mark ...);
+several keys for one action are separated by commas.
+.TP
+.B [colors]
+Colors of the interface, in
+.B #rrggbb
+format.
+.SH FILES
+.TP
+.I ~/.config/pld/config.toml
+Settings, edited by hand.
+.TP
+.I ~/.config/pld/config.json
+State written by pld: the music folder, the last playlist used.
+.TP
+.I ~/.config/pld/session.json
+The queue and position at the last exit, for
+.BR resume .
+.TP
+.I ~/.cache/pld/library.db
+The library index.
+Safe to delete; run
+.B pld scan
+to rebuild it.
+.TP
+.I ~/.cache/pld/covers/
+Cover cache for notifications.
+.TP
+.I ~/.cache/pld/genres\-preview.tsv
+The preview written by
+.BR "pld genres" .
+Delete it to start over.
+.TP
+.I ~/.cache/pld/genres\-undo.json
+What
+.B pld genres undo
+needs to put the files back.
+.PP
+On Windows the configuration lives in
+.I %APPDATA%\(rspld
+and the cache in
+.IR %LOCALAPPDATA%\(rspld\(rscache .
+.SH ENVIRONMENT
+.TP
+.B XDG_CONFIG_HOME
+Replaces
+.I ~/.config
+(Linux and macOS).
+.TP
+.B XDG_CACHE_HOME
+Replaces
+.I ~/.cache
+(Linux and macOS).
+.TP
+.B XDG_RUNTIME_DIR
+Where the socket used to talk to mpv is created (else the temporary folder).
+.SH EXAMPLES
+First run:
+.PP
+.RS
+.nf
+pld config
+pld scan
+pld
+.fi
+.RE
+.PP
+Play everything by an artist without the interface:
+.PP
+.RS
+.nf
+pld play radiohead
+.fi
+.RE
+.PP
+Fill in missing genres:
+.PP
+.RS
+.nf
+pld genres
+$EDITOR ~/.cache/pld/genres\-preview.tsv
+pld genres apply
+.fi
+.RE
+.SH REQUIREMENTS
+.BR mpv (1)
+and
+.BR ffmpeg (1)
+on the
+.BR PATH .
+MP3 downloads need ffmpeg built with libmp3lame.
+Notifications need
+.BR notify\-send (1)
+on Linux.
+.SH SEE ALSO
+.BR mpv (1),
+.BR ffmpeg (1),
+.BR yt\-dlp (1),
+.BR playerctl (1)

@@ -69,6 +69,14 @@ uv run pld
 uv run python -m pld
 ```
 
+On Linux and macOS, install the manual page so `man pld` works:
+
+```bash
+install -Dm644 man/pld.1 ~/.local/share/man/man1/pld.1
+```
+
+Or read it without installing: `man -l man/pld.1` (macOS: `man ./man/pld.1`).
+
 ## First run
 
 ```bash

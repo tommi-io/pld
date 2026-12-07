@@ -124,7 +124,7 @@ def run_genres(step: str | None, music_dir: Path) -> None:
               "(genre changed since 'apply', or file not reachable: run undo again later for those).")
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pld")
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("config", help="choose the music folder")
@@ -135,7 +135,11 @@ def main() -> None:
     )
     for name, help_text in (("search", "search the library"), ("play", "play the results of a search")):
         sub.add_parser(name, help=help_text).add_argument("query", nargs="*")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
 
     cfg = config.load()
     if args.cmd == "config":
